@@ -108,12 +108,13 @@ def test_with_mirror_returns_new_board():
 def test_can_hold_mirror_and_is_walkable():
     board = parse_ascii(SINK_MAP, SINK_PIECES)
     c = label_to_pos
-    for ok in ("C2", "B2", "C5"):  # floor, party entry, floor
+    for ok in ("C2", "B2", "C5", "E4"):  # floor, party entry, floor, plate (the mirror holds it down)
         assert board.can_hold_mirror(c(ok)), ok
-    for bad in ("A1", "D5", "E5", "G3", "E4", "J3", "G4", "E2", "G5", "B4", "I5", "C6", "F6", "I4"):
-        # wall, glass, pit, filter, plate, door, platform, emitter, splitter,
+    for bad in ("A1", "D5", "E5", "G3", "J3", "G4", "E2", "G5", "B4", "I5", "C6", "F6", "I4"):
+        # wall, glass, pit, filter, door, platform, emitter, splitter,
         # static mirror, reflective wall, target crystal, trap crystal, pillar
         assert not board.can_hold_mirror(c(bad)), bad
+    assert board.can_take_mirror(c("E5")) and not board.can_hold_mirror(c("E5"))  # a pit swallows a mirror
     for walk in ("C2", "B2", "E4"):  # floor, entry, plate
         assert board.is_walkable(c(walk)), walk
     for no in ("A1", "D5", "E5", "G3", "J3", "G4", "E2", "B4", "C6", "I4", "G5"):

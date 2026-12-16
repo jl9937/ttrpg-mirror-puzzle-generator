@@ -132,7 +132,8 @@ HAZARD_ROOM = [
 ]
 
 
-@pytest.mark.parametrize("hazard", ["_", "=", "+", "$", "&", "%"], ids=["pit", "glass", "plate", "filter", "platform", "door"])
+# (A mirror may now stand on a plate, and fall into a pit: see test_pits_and_plates.py.)
+@pytest.mark.parametrize("hazard", ["_", "=", "$", "&", "%"], ids=["pit", "glass", "filter", "platform", "door"])
 def test_never_places_a_mirror_on_a_hazard(hazard):
     rows = [r.replace("H", hazard) for r in HAZARD_ROOM]
     pieces = {

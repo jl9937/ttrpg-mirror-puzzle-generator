@@ -25,7 +25,7 @@ def write_puzzle(p: Puzzle, out_dir: Path | str) -> Path:
     (folder / "initial.txt").write_text(ascii_map(p.board))
     (folder / "solution.txt").write_text(ascii_map(final))
     (folder / "initial.svg").write_text(svg_map(p.board, title=f"{folder.name}: start"))
-    (folder / "solution.svg").write_text(svg_map(final, ghosts=p.moved_mirrors(), start=p.board, title=f"{folder.name}: solution", held=p.plates_held))
+    (folder / "solution.svg").write_text(svg_map(final.live(), ghosts=p.moved_mirrors(), start=p.board, title=f"{folder.name}: solution", held=p.plates_held))
     (folder / "gm_notes.md").write_text(gm_notes(p))
     return folder
 

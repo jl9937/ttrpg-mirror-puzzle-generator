@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mirror puzzle generator</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Mirror puzzle generator</h1>
+  <p>Laser-and-mirror room puzzles for tabletop RPGs. A beam fires across the room. The party pushes and turns
+    one-sided mirror pillars to steer it onto a target crystal, while avoiding trap crystals.
+    Every puzzle is checked to be solvable, and the GM notes give the cheapest solution in a safe order.
+    <a href="https://github.com/jl9937/ttrpg-mirror-puzzle-generator">Source and rules on GitHub</a>.</p>
+</header>
+
+<main>
+  <form id="settings" autocomplete="off">
+    <div class="row">
+      <label>Start from <select id="preset"></select></label>
+      <label>Seed <input id="seed" type="number" min="1" step="1" value="1"></label>
+      <button type="button" id="random-seed" title="Pick a random seed">Random</button>
+    </div>
+    <div id="sections"></div>
+    <div class="row actions">
+      <button type="submit" id="generate" disabled>Loading…</button>
+      <button type="button" id="cancel" hidden>Cancel</button>
+      <span id="status" role="status"></span>
+    </div>
+  </form>
+
+  <section id="result" hidden>
+    <div class="row result-head">
+      <h2 id="result-title"></h2>
+      <span id="result-meta"></span>
+      <span class="spacer"></span>
+      <button type="button" id="pdf">Download PDF</button>
+      <button type="button" id="md">Download notes (Markdown)</button>
+    </div>
+    <div class="maps">
+      <figure><figcaption>Start (for the GM)</figcaption><div id="initial-map" class="map"></div></figure>
+      <figure><figcaption>Solution</figcaption><div id="solution-map" class="map"></div></figure>
+    </div>
+    <article id="notes"></article>
+  </section>
+</main>
+</body>
+</html>

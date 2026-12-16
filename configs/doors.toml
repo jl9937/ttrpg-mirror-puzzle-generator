@@ -1,0 +1,51 @@
+# Doors, platforms and colours: a gate and a platform, each opened by its own pressure plate, a coloured exit door with a decoy crystal, and pits.
+name = "doors"
+seed = 42
+count = 5
+
+[room]
+template = ["two_rooms", "partition"]      # rectangle | octagon | partition | l_shape | cross | notched | two_rooms, or a list to mix
+width = 23
+height = 15
+corner_cut = 3
+doors = ["N", "S"]
+entry = "N"
+exit_door = "locked"       # locked (the target opens it) | open | either
+interior_walls = 1        # straight wall segments inside the room
+wall_length = [3, 6]      # shortest and longest segment
+
+[pieces]
+emitters = 1
+targets = 1
+movable_mirrors = 4
+track_mirrors = 0
+static_mirrors = 0
+reflective_walls = 0
+splitters = 0
+filters = 1
+plates = 0
+platforms = 1
+gates = 1
+decoys = 1
+pillars = 6
+pits = 2
+glass = 0
+trap_crystals = 4
+enemies = 2
+
+[rules]
+allow_pull = false
+beam_crossing = "allowed"        # allowed | forbidden
+diagonal_walls_reflect = false
+max_players_on_plates = 2
+
+[difficulty]
+min_actions = 4             # fewest pushes + quarter turns
+max_actions = 30
+min_mirrors_in_solution = 2
+keep_in_place = 1
+max_attempts = 500
+party_size = 4              # PCs, for the combat rounds estimate
+speed = 6                   # squares a PC moves a turn (30 ft)
+min_rounds = 3              # rounds for the party to carry out the solution in combat
+max_rounds = 5              # (a benchmark: they also have to work it out and fight)

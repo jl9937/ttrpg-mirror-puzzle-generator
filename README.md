@@ -4,6 +4,10 @@ Generates laser-and-mirror room puzzles for tabletop RPGs such as D&D, on a
 standard 5 ft battle-map grid (about 22×14 squares), and checks that each one
 can be solved.
 
+**Try it in your browser:** https://jl9937.github.io/ttrpg-mirror-puzzle-generator/
+Pick the options, press Generate, and download the maps and GM notes as a PDF.
+Nothing is installed: the generator runs in the page.
+
 ## The idea
 
 A statue fires a continuous beam of acid (or fire, or radiance: whatever fits
@@ -29,7 +33,7 @@ mirror while enemies close in, or luring them into the beam's path.
 
 For each puzzle it produces:
 
-- a **starting map** and a **solution map**, as black-and-white SVG files and ASCII text, with a lettered and numbered grid;
+- a **starting map** and a **solution map**, as black-and-white SVG files and ASCII text, with a lettered and numbered grid and a key to the symbols;
 - **GM notes**: the move list ("Mirror C: push east 1, then north 4; rotate to face SE"), a safe order for the moves, warnings about orders that set off traps, the squares the beam covers at the start, and an estimate of combat rounds;
 - a **JSON file** of the puzzle, so you can reload it or tweak it.
 
@@ -48,15 +52,18 @@ intended: players often find a route the GM didn't expect.
 | Mirror on a track | Can only be pushed along a set of squares |
 | Reflective wall | A section of wall that acts as a mirror |
 | Beam splitter | Half-silvered glass: the beam goes straight on *and* reflects |
-| Colour filter | Stained glass that recolours the beam. Coloured doors need a beam of their colour |
+| Colour filter | Stained glass that recolours the beam. The target then needs that colour, which makes the exit a coloured door |
 | Target crystal | Lit only when the beam hits it from its accepting side |
+| Decoy crystal | Lights up when a beam of its colour hits it, and does nothing |
 | Trap crystal | Explodes when hit |
-| Pillar | Blocks the beam and people |
-| Pit | The beam passes over it. People and mirrors can't go there |
+| Pillar | Blocks the beam and people. Drawn as a black square, like a wall |
+| Pit | The beam passes over it. People can't cross it. A mirror pushed in falls and is lost for good |
 | Glass wall | The beam passes through it. People and mirrors can't |
-| Pressure plate | Works only while someone stands on it: turns a mirror, raises a platform or opens a door |
+| Pressure plate | Works only while someone, or a mirror pillar, stands on it: turns a mirror, lowers a platform or opens a gate |
+| Platform | Raised, it blocks the beam and people. A pressure plate lowers it |
+| Gate | A door inside the room, shut until its pressure plate is held. It always blocks the beam |
 | Second emitter | Two beams, optionally forbidden to cross |
-| Enemies | Placed near the beam's path for the GM to run |
+| Enemies | Placed near the beam's path for the GM to run. Listed in the GM notes, not drawn on the maps |
 
 ## Status
 
@@ -71,6 +78,8 @@ Work in progress. Built so far:
 - [x] The random generator, its room shapes (rectangle, octagon, Hall-style partition, L-shape, cross, notched walls, two rooms joined by gaps) and config files
 - [x] Interior wall segments, and an exit door that is either locked until the target crystal is lit or open from the start
 - [x] Every element as a generator option: static and track mirrors, reflective walls, splitters, colour filters, pressure plates, two beam sources, enemies
+- [x] Coloured exit doors and decoy crystals, platforms and gates with their pressure plates; mirrors can hold plates down and fall into pits
+- [x] A key on every map, and a web page that generates puzzles in the browser and saves them as a PDF
 
 The full rules, design and build order are in [PLAN.md](PLAN.md).
 
@@ -86,9 +95,26 @@ Each puzzle gets a folder (`out/hall-1/`, …) with `initial.svg`, `solution.svg
 ASCII versions, `gm_notes.md` and `puzzle.json`. `out/index.html` shows the
 whole batch on one page. Other room shapes: `configs/partition.toml`
 (a middle wall with a statue, like the original Hall of Mirrors) and
-`configs/rectangle.toml`. `configs/mixed.toml` picks a different shape for each puzzle (`template` can be a list). `configs/features.toml`, `configs/two-beams.toml` and `configs/splitter.toml` show the extra elements. Change the settings in a copy of a config file:
+`configs/rectangle.toml`. `configs/mixed.toml` picks a different shape for each puzzle (`template` can be a list). `configs/features.toml`, `configs/doors.toml`, `configs/two-beams.toml` and `configs/splitter.toml` show the extra elements. Change the settings in a copy of a config file:
 room size, interior walls, number of mirrors, pillars, pits, glass and trap crystals, and the
 difficulty range.
+
+### The web page
+
+The page lives in `web/`. `build_site.py` puts it together with the `mirrorgen`
+package and the configs, and the page runs the package in the browser with
+[Pyodide](https://pyodide.org). GitHub Actions publishes it to GitHub Pages on
+every push to `main` (`.github/workflows/pages.yml`). To try it locally:
+
+```bash
+uv run python build_site.py
+```
+
+```bash
+python3 -m http.server 8000 -d _site
+```
+
+Then open http://localhost:8000.
 
 ### Difficulty in combat rounds
 

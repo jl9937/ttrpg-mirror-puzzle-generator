@@ -22,8 +22,9 @@ from mirrorgen.rules import Rules
 @dataclass(frozen=True)
 class GoalConfig:
     """A layout that wins. `placements` has every movable and track mirror (static
-    mirrors are not listed: plates turn them). `lower_bound_cost` is a lower bound
-    on pushes plus rotations."""
+    mirrors are not listed: plates turn them). `plates_held` are the plates players
+    stand on; a plate a mirror ends on is held by that mirror and is not listed.
+    `lower_bound_cost` is a lower bound on pushes plus rotations."""
 
     placements: dict[str, tuple[Pos, Diag]]
     plates_held: frozenset[str]
@@ -203,13 +204,16 @@ def find_goal_configs(board: Board, rules: Rules | None = None, *, max_nodes: in
 def search_goal_configs(board: Board, rules: Rules | None = None, *, max_nodes: int = 200_000) -> GoalSearch:
     """Like `find_goal_configs`, but also says whether the search finished."""
     rules = rules or Rules()
-    pool = sorted((m for m in board.mirrors.values() if m.kind in ("movable", "track")), key=lambda m: m.id)
+    pool = sorted((m for m in board.mirrors.values() if m.kind in ("movable", "track") and m.id not in board.fallen_mirrors),
+                  key=lambda m: m.id)
+    fallen = {mid: (board.mirrors[mid].pos, board.mirrors[mid].facing) for mid in sorted(board.fallen_mirrors)}
     blocking = rules.allow_blocking_placements
     if blocking is None:
         blocking = bool(board.splitters) or len(board.emitters) > 1
     usable = sorted((p for p in board.plates if p.effects), key=lambda p: p.id)
     subsets: list[tuple] = []
-    for size in range(min(rules.max_players_on_plates, len(usable)) + 1):
+    # a plate is held by a player or by a mirror pushed onto it
+    for size in range(min(rules.max_players_on_plates + len(pool), len(usable)) + 1):
         subsets.extend(combinations(usable, size))
 
     budget = [max_nodes]
@@ -227,6 +231,7 @@ def search_goal_configs(board: Board, rules: Rules | None = None, *, max_nodes: 
         complete = complete and not search.truncated
         for slots in search.layouts.values():
             for cfg in _configs_for_layout(board, rules, held, pool, dists, slots):
+                cfg = replace(cfg, placements={**cfg.placements, **fallen})
                 found.setdefault((tuple(sorted((k, v[0], v[1].value) for k, v in cfg.placements.items())), cfg.plates_held), cfg)
 
     def sort_key(cfg: GoalConfig):
@@ -242,11 +247,21 @@ def search_goal_configs(board: Board, rules: Rules | None = None, *, max_nodes: 
 def _configs_for_layout(board, rules, held, pool, dists, slots: dict[Pos, Diag]) -> list[GoalConfig]:
     slot_cells = sorted(slots, key=lambda p: (p[1], p[0]))
     # The layout alone (leftover mirrors removed) must win; its beam says which cells are off limits.
+    # Here every plate in `held` counts as held; who holds it (a player or a mirror) is settled below.
+    loose = replace(rules, max_players_on_plates=max(len(held), rules.max_players_on_plates))
     stand_ins = [Mirror(f"slot{i}", p, slots[p]) for i, p in enumerate(slot_cells)]
-    bare = replace(board.without_mirrors(m.id for m in pool), mirrors={**{m.id: m for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")}, **{s.id: s for s in stand_ins}})
-    if not is_solved(bare, rules, held):
+    fixed = {m.id: m for m in board.mirrors.values() if m.kind in ("static", "reflective_wall") or m.id in board.fallen_mirrors}
+    bare = replace(board.without_mirrors(m.id for m in pool), mirrors={**fixed, **{s.id: s for s in stand_ins}})
+    if not is_solved(bare, loose, held):
         return []
     off_limits = set(trace(bare.apply_plates(held)).cells) | set(slot_cells)
+    plate_at = {p.pos: p.id for p in board.plates}
+    fallen_cells = {m.pos for m in board.mirrors.values() if m.id in board.fallen_mirrors}
+
+    def parkable(cell: Pos) -> bool:
+        if cell in fallen_cells or cell in plate_at:  # a mirror on a plate would hold it down
+            return False
+        return cell not in off_limits or board.is_pit(cell)  # the beam passes over a mirror in a pit
 
     out: list[GoalConfig] = []
     verified: dict[frozenset, bool] = {}
@@ -256,17 +271,19 @@ def _configs_for_layout(board, rules, held, pool, dists, slots: dict[Pos, Diag])
         chosen_ids = {m.id for m in chosen}
         left = [m for m in pool if m.id not in chosen_ids]
         taken = set(slot_cells) | {m.pos for m in left if m.pos not in off_limits}
+        extra: dict[str, int] = {}
         ok = True
         for m in left:
             if m.pos not in off_limits:
                 placements[m.id] = (m.pos, m.facing)
+                extra[m.id] = 0
                 continue
             # In the way of the beam (or on a slot): park it on the nearest cell off the beam.
             spot = next(
                 (
                     cell
                     for cell, dist in sorted(dists[m.id].items(), key=lambda kv: (kv[1], kv[0][1], kv[0][0]))
-                    if dist > 0 and cell not in off_limits and cell not in taken
+                    if dist > 0 and parkable(cell) and cell not in taken
                 ),
                 None,
             )
@@ -275,15 +292,38 @@ def _configs_for_layout(board, rules, held, pool, dists, slots: dict[Pos, Diag])
                 break
             taken.add(spot)
             placements[m.id] = (spot, m.facing)
-            cost += dists[m.id][spot]
+            extra[m.id] = dists[m.id][spot]
         if not ok:
             continue
-        key = frozenset(placements.values())
+        # Plates in `held` with no mirror on them need a player each; if there are too few
+        # players, push a spare mirror onto the plate instead.
+        on_plates = {plate_at[pos] for pos, _ in placements.values() if pos in plate_at}
+        players = set(held) - on_plates
+        for pid in sorted(players):
+            if len(players) <= rules.max_players_on_plates:
+                break
+            ppos = next(pos for pos, i in plate_at.items() if i == pid)
+            if ppos in off_limits:
+                continue  # a mirror there would get in the beam's way
+            spare = sorted((dists[m.id][ppos] - extra[m.id], m.id) for m in left
+                           if ppos in dists[m.id] and placements[m.id][0] not in plate_at)
+            if not spare:
+                continue
+            _, mid = spare[0]
+            taken.discard(placements[mid][0])
+            placements[mid] = (ppos, board.mirrors[mid].facing)
+            taken.add(ppos)
+            extra[mid] = dists[mid][ppos]
+            players.discard(pid)
+        if len(players) > rules.max_players_on_plates:
+            continue
+        cost += sum(extra.values())
+        key = (frozenset(placements.values()), frozenset(players))
         if key not in verified:
             final = board
             for mid, (pos, facing) in placements.items():
                 final = final.with_mirror(mid, pos=pos, facing=facing)
-            verified[key] = is_solved(final, rules, held)
+            verified[key] = is_solved(final, rules, frozenset(players))
         if verified[key]:
-            out.append(GoalConfig(placements, held, cost))
+            out.append(GoalConfig(placements, frozenset(players), cost))
     return out

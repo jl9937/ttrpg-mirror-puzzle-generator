@@ -1,0 +1,42 @@
+* { box-sizing: border-box; }
+body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #111; margin: 0; background: #fafafa; }
+header, main { max-width: 1500px; margin: 0 auto; padding: 1rem 1.5rem; }
+header h1 { font-size: 1.6rem; margin: .5rem 0; }
+header p { max-width: 70rem; color: #333; line-height: 1.45; margin: 0; }
+a { color: #0645ad; }
+
+form { background: #fff; border: 1px solid #ccc; border-radius: 6px; padding: 1rem 1.2rem; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
+.row + .row, #sections { margin-top: .8rem; }
+#sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: .8rem; }
+fieldset { border: 1px solid #ddd; border-radius: 5px; margin: 0; padding: .5rem .8rem .7rem; }
+legend { font-weight: 600; padding: 0 .3rem; }
+.field { display: grid; grid-template-columns: 1fr 7.5rem; align-items: center; gap: .5rem; margin: .3rem 0; }
+.field.wide { grid-template-columns: 1fr; }
+.field > span { font-size: .92rem; }
+.field small { display: block; color: #666; font-size: .78rem; }
+.field input[type=number] { width: 100%; }
+.choices { display: flex; flex-wrap: wrap; gap: .2rem .8rem; font-size: .9rem; }
+.pair { display: flex; gap: .3rem; }
+.pair input { width: 50%; }
+details summary { cursor: pointer; color: #444; font-size: .9rem; margin-top: .4rem; }
+input, select, button { font: inherit; }
+input[type=number], select { padding: .2rem .3rem; }
+button { padding: .35rem .9rem; border: 1px solid #333; background: #fff; border-radius: 4px; cursor: pointer; }
+button[type=submit] { background: #111; color: #fff; }
+button:disabled { opacity: .5; cursor: default; }
+#status { color: #444; }
+#status.error { color: #a00; white-space: pre-wrap; }
+
+#result { margin-top: 1.2rem; }
+.result-head h2 { margin: 0; font-size: 1.3rem; }
+#result-meta { color: #444; }
+.spacer { flex: 1; }
+.maps { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: .8rem; }
+figure { margin: 0; flex: 1 1 560px; background: #fff; border: 1px solid #ddd; padding: .5rem; }
+figcaption { font-weight: 600; margin-bottom: .3rem; }
+.map svg { width: 100%; height: auto; display: block; }
+#notes { background: #fff; border: 1px solid #ddd; margin-top: 1rem; padding: .5rem 1.5rem 1.5rem; max-width: 60rem; line-height: 1.45; }
+#notes table { border-collapse: collapse; }
+#notes th, #notes td { border: 1px solid #ccc; padding: .2rem .6rem; }
+#notes blockquote { margin: 0; padding-left: 1rem; border-left: 3px solid #999; color: #333; font-style: italic; }

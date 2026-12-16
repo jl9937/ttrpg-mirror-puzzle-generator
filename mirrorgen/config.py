@@ -43,7 +43,10 @@ class PieceConfig:
     reflective_walls: int = 0
     splitters: int = 0
     filters: int = 0
-    plates: int = 0
+    plates: int = 0  # each turns a static mirror into place
+    platforms: int = 0  # each: a raised platform on the solved beam, lowered by its own plate
+    gates: int = 0  # each: a door inside the room, opened by its own plate
+    decoys: int = 0  # crystals of another colour that light up and do nothing (needs filters)
     pillars: int = 6
     pits: int = 0
     glass: int = 0
@@ -160,14 +163,22 @@ def validate(c: GenConfig) -> None:
         raise ConfigError(f"[pieces] at most {MAX_MIRRORS} mirrors in all (movable, track, static and reflective walls), not {mirrors}")
     if p.plates > p.static_mirrors:
         raise ConfigError("[pieces] each pressure plate turns a static mirror: plates must be <= static_mirrors")
-    if p.plates > rules.max_players_on_plates:
-        raise ConfigError(f"[pieces] plates ({p.plates}) is more than [rules] max_players_on_plates ({rules.max_players_on_plates})")
+    all_plates = p.plates + p.platforms + p.gates
+    if all_plates > rules.max_players_on_plates:
+        raise ConfigError(f"[pieces] plates + platforms + gates ({all_plates}) is more than [rules] max_players_on_plates "
+                          f"({rules.max_players_on_plates}): each comes with a pressure plate")
+    if p.platforms > 2 or p.gates > 2:
+        raise ConfigError("[pieces] platforms and gates must each be 0–2")
+    if p.decoys > 2:
+        raise ConfigError("[pieces] decoys must be 0–2")
+    if p.decoys and not p.filters:
+        raise ConfigError("[pieces] decoys are crystals of another colour than the target: set filters >= 1")
     if p.filters > len(FILTER_COLOURS):
         raise ConfigError(f"[pieces] filters must be 0–{len(FILTER_COLOURS)} (one per colour: {', '.join(FILTER_COLOURS)})")
     if p.enemies > 12:
         raise ConfigError("[pieces] enemies must be 0–12")
     interior = (r.width - 2) * (r.height - 2) - 4 * r.corner_cut * (r.corner_cut + 1) // 2 - r.interior_walls * wl[1]
-    needed = p.pillars + p.pits + p.glass + mirrors + p.splitters + p.filters + p.plates
+    needed = p.pillars + p.pits + p.glass + mirrors + p.splitters + p.filters + p.plates + 2 * (p.platforms + p.gates)
     if needed * 2 > interior:
         raise ConfigError(f"[room] too small for its pieces: {needed} pieces need at least {needed * 2} floor squares, the room has about {interior}")
     if rules.beam_crossing not in ("allowed", "forbidden"):
@@ -186,8 +197,8 @@ def validate(c: GenConfig) -> None:
         raise ConfigError("[difficulty] max_attempts must be at least 1")
     if not 1 <= d.party_size <= 8:
         raise ConfigError("[difficulty] party_size must be 1–8")
-    if p.plates >= d.party_size:
-        raise ConfigError(f"[difficulty] party_size ({d.party_size}) must be more than [pieces] plates ({p.plates}): someone has to move the mirrors")
+    if all_plates >= d.party_size:
+        raise ConfigError(f"[difficulty] party_size ({d.party_size}) must be more than the pressure plates ({all_plates}): someone has to move the mirrors")
     if not 2 <= d.speed <= 12:
         raise ConfigError("[difficulty] speed must be 2–12 squares (30 ft = 6)")
     if not 1 <= d.min_rounds <= d.max_rounds:

@@ -107,6 +107,7 @@ def _free(board: Board, p: Pos) -> bool:
 
 
 def _reach(board: Board, start: Pos) -> set[Pos]:
+    board = board.live()
     if not _free(board, start):
         return set()
     seen, todo = {start}, [start]

@@ -38,9 +38,10 @@ class RoundsEstimate:
 
 
 def _distance(board: Board, start: Pos, goal: Pos) -> int | None:
-    """Squares to walk from start to goal; mirrors block."""
+    """Squares to walk from start to goal; mirrors block (and may hold a plate that opens a door)."""
     if start == goal:
         return 0
+    board = board.live()
     blocked = {m.pos for m in board.mirrors.values()}
     seen, todo = {start}, deque([(start, 0)])
     while todo:

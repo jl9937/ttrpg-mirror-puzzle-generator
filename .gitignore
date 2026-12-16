@@ -16,3 +16,6 @@ out/
 
 # Source material, not ours to redistribute
 Hall of Mirrors.pdf
+
+# Built web page (build_site.py)
+_site/

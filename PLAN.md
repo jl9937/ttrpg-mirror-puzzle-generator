@@ -47,10 +47,10 @@ Out of scope:
 | Floor | `.` | passes | walk | yes |
 | Wall | `#` | absorbed | no | no |
 | Pillar (round) | `o` | absorbed | no | no |
-| Pit | `_` | passes over | no | no (default; see open questions) |
+| Pit | `_` | passes over | no | a mirror pushed in **falls in and is lost** (one per pit square) |
 | Glass wall | `=` | passes | no | no |
 | Colour filter (stained glass) | `$` | passes, **takes the filter's colour** | no | no |
-| Pressure plate | `+` | passes | walk | no (default `mirrors_press_plates = false`) |
+| Pressure plate | `+` | passes | walk | yes, and the mirror **holds the plate down** |
 | Platform | `&` | passes when lowered, absorbed when raised | walk when lowered, blocked when raised | no |
 | Door | `%` | absorbed (always) | blocked while closed | no |
 | Party entry | `@` | passes (is floor) | walk | yes |
@@ -81,8 +81,11 @@ Out of scope:
 - **Crystal** (`*` with entries in the pieces table, or `!` as shorthand for a trap hit from any side). A crystal has a `role` (`target` or `trap`), `faces` (the set of **travel directions** that hit it), an optional `colour` (targets only; `None` means any colour) and an optional `opens` door id.
   - One cell can hold several crystals with disjoint `faces`. Example: the angel statue has a target on its west face (`faces={E}`) and a trap on its east face (`faces={W}`).
   - A beam entering a crystal cell always stops there. If a crystal's `faces` contains the travel direction, that crystal is hit: a target is **lit** if the colour matches, and a trap is **triggered**. If no crystal matches, the beam is simply absorbed.
-- **Pressure plate** (`+`): it is **held** only while a creature stands on it. While held, it applies its effects:
+- **Pressure plate** (`+`): it is **held** only while a creature or a mirror stands on it. While held, it applies its effects:
   `rotate_mirror(id, steps=1)`, `raise_platform(pos)` / `lower_platform(pos)`, or `open_door(id)`. The beam crossing a plate does **not** press it.
+  A mirror pushed onto a plate holds it down for as long as it stays there (ruled by the user, 2026-12-16), so no player has to. It still reflects the beam as usual.
+- **Pit and mirror**: a mirror pushed into a pit falls in and is lost (ruled by the user, 2026-12-16). The beam passes over it, and it can never be pushed or turned again. The pit stays a pit; a pit square holds only one fallen mirror.
+- **Decoy crystal**: a crystal (`*`, `role = "decoy"`) with a colour. A beam of that colour lights it, but lighting it does nothing. It is there to look like the goal.
 - **Enemies**: listed in the pieces table only, never on the map. They do not block the beam or affect the solver.
 
 ### 2.4 Beam tracing
@@ -106,11 +109,12 @@ The starting layout must **not** meet the win condition, must not trigger any tr
 - The party is modelled as **one pusher**. Any player can walk anywhere the pusher can reach.
 - The pusher starts on the party-entry cell `@`.
 - The pusher walks on cells where people can walk (section 2.2) that hold no mirror, emitter or crystal. The pusher **can** walk through the beam. That causes damage, which the safety report counts, but it is not blocked.
-- **Push**: the pusher stands orthogonally next to a mirror and pushes it one cell directly away. The destination must be a cell a mirror can stand on and must be empty. A track mirror's destination must be on its track. The pusher then moves into the mirror's old cell. Pushing does not change the mirror's facing.
+- **Push**: the pusher stands orthogonally next to a mirror and pushes it one cell directly away. The destination must be a cell a mirror can stand on (floor or a plate) or a pit, and must be empty. A track mirror's destination must be on its track. The pusher then moves into the mirror's old cell. Pushing does not change the mirror's facing.
 - **Pull**: not allowed by default (`allow_pull = false`). If it is enabled, it is the reverse of a push: the pusher steps back and drags the mirror.
 - **Rotate**: the pusher stands orthogonally next to the mirror and turns it 90° either way. Each 90° counts as one action.
 - Static mirrors and reflective walls cannot be pushed or rotated by hand.
 - A pusher holding a plate is a *second* player: that plate cell counts as occupied while the plate is held.
+- A plate a mirror stands on is held from the moment the mirror arrives until it leaves. If that opens a door or moves a platform, the party's paths change mid-plan; the planner follows this. Goal layouts list only the plates players stand on: `max_players_on_plates` limits players, not mirrors.
 - **Cost** of a plan = pushes + rotations. Walking is free, but report it.
 - **Combat pacing** (ruled by the user, 2026-12-16): on its turn a PC gets **one** free mirror interaction: either move with one mirror, or turn one mirror to **any** facing (a 180° turn costs the same as 90°). Walking and pushing share the turn's movement: at 30 ft (6 squares), walking costs 1 square and each push costs 2, so walking to the mirror and around it to push from another side uses up pushes. A PC holding a pressure plate does nothing else.
   - **Rounds estimate** (`rounds.py`): the party (default 4 PCs, all starting on the entry square) carries out the cheapest plan. PCs take different mirrors and work at the same time; a PC who finishes a mirror walks to the next unclaimed one. Rounds = the most turns any PC needs. It assumes the party knows the answer, and it ignores waiting for the safe order, so treat it as a floor.
@@ -133,8 +137,8 @@ Open questions. Implement the default and keep it configurable:
 | # | Question | Default |
 |---|---|---|
 | Q1 | Do the octagon's angled **corner** walls reflect? (In the PDF, the beam turns at the angled ends of the **middle** wall.) | Corner diagonals absorb. Middle-wall ends are `reflective_wall`. Flag: `diagonal_walls_reflect` |
-| Q2 | Can a mirror be pushed onto a pressure plate to hold it down? | No (`mirrors_press_plates = false`) |
-| Q3 | Can a mirror be pushed into a pit (and lost)? | No, pits block mirrors |
+| Q2 | Can a mirror be pushed onto a pressure plate to hold it down? | **Yes** (ruled by the user, 2026-12-16: "legit and a clever way of solving the puzzle") |
+| Q3 | Can a mirror be pushed into a pit (and lost)? | **Yes** (ruled by the user, 2026-12-16) |
 | Q4 | Colour filters: replace the colour, or only let a matching colour through? | Replace |
 | Q5 | Can pillars or crystals be added mid-room as statues (like the angel)? | Yes, a crystal can sit on any wall/solid cell |
 
@@ -331,7 +335,7 @@ For each puzzle, `out/<name>-<seed>/` holds:
 - `puzzle.json`: the full Board plus the solution plan. Loading it back gives an identical board (round-trip test).
 - `initial.txt`, `solution.txt`: ASCII maps with the beam drawn as `-` and `|`, and `+` where it turns.
 - `initial.svg`, `solution.svg`: black-and-white, grid with A/1 labels.
-  - Walls: solid black. Pillars: circles. Pits: cross-hatching. Glass: double line.
+  - Walls and stone pillars: solid black squares (ruled by the user, 2026-12-16; pillars have no key entry). Pits: cross-hatching. Glass: double line. Enemies are not drawn; the GM notes list them.
   - Movable mirror: triangle outline with a **thick** mirror face. Static mirror: filled triangle. Reflective wall: thick line on the wall. Track cells: dotted outline.
   - Emitter: eye with an arrow. Target: ★ with a tick on its accepting side. Trap: ◇. Plate: small square. Enemies: E1, E2…
   - Beam: thick line. Colours use dash patterns plus a legend, because the drawing is black and white.
@@ -373,7 +377,6 @@ enemies = 0
 
 [rules]
 allow_pull = false
-mirrors_press_plates = false
 beam_crossing = "allowed"        # allowed | forbidden
 diagonal_walls_reflect = false
 max_players_on_plates = 1
@@ -497,6 +500,8 @@ Each milestone: write its tests → watch them fail → implement → all green 
 8. Enemies placed near the beam's path at the start, middle and end, listed in GM notes.
 
 How the generator places them (as built): static mirrors and reflective walls are mirrors the chosen solution uses, frozen in place (a reflective wall must have a wall behind it). A pressure plate starts its static mirror turned away; holding the plate turns it back. A filter goes on the solved beam and the first target takes its colour; further filters are decoys off the beam. A track mirror is scrambled along one line, which becomes its track. With two targets, the generator builds the solution directly (mirrors placed one at a time on the live beam) and puts the targets where the beams end, because random layouts almost never light two targets. The first splitter sits in the source's opening run. The cheapest plan must really use every fixed mirror, track mirror, plate and splitter, or the attempt is rejected. The generator also rejects a start beam that crosses the party's entry square.
+
+Added 2026-12-16: a coloured target makes the exit a coloured door (the notes and the map say which colour opens it). A decoy crystal (`decoys`, needs `filters`) sits in a wall where a near miss sends a beam of another colour than the target needs. A platform (`platforms`) sits raised on the solved beam, with a plate off the beam that lowers it. A gate (`gates`) closes a 1–3 square gap in a wall so that the party cannot reach a mirror the solution moves, with a plate on the party's side that opens it. Every plate must be needed: held by a PC in the cheapest plan, or by a mirror the plan pushes onto it. Every map has a key to the symbols on it, and colours are two letters (Gr green, Go gold, Re red, Bl blue).
 
 ---
 

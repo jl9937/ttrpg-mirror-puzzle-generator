@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from mirrorgen.board import Terrain
 from mirrorgen.geometry import Dir, pos_to_label
 from mirrorgen.puzzle import Puzzle
 
@@ -50,7 +51,7 @@ def _effects(b, plate) -> str:
             times = f" ×{e.steps}" if e.steps > 1 else ""
             parts.append(f"fixed mirror {m.id} turns clockwise{times} (from {m.facing.name} to {after.name})")
         elif e.kind == "open_door":
-            parts.append(f"the {e.target} door opens")
+            parts.append(f"the {e.target} opens" if e.target.startswith("gate") else f"the {e.target} door opens")
         elif e.kind == "raise_platform":
             parts.append(f"the platform at {e.target} rises")
         elif e.kind == "lower_platform":
@@ -103,23 +104,42 @@ def gm_notes(p: Puzzle) -> str:
               "- In combat a creature gets one free action a turn to move with a pillar or to turn a mirror to any facing (not both). "
               "Walking and pushing share its movement, and pushing costs double: at 30 ft a creature next to a pillar can push it 3 squares, or walk 2 and push 2."]
     if b.plates:
-        lines.append("- A pressure plate works only while a creature stands on it.")
+        lines.append("- A pressure plate works only while a creature or a mirror pillar stands on it.")
+    if any(t is Terrain.PIT for row in b.terrain for t in row):
+        lines.append("- A mirror pillar pushed into a pit falls in and is lost for good. A pit square has room for only one.")
     if any(m.kind == "track" for m in b.mirrors.values()):
         lines.append("- A mirror on a track can only be pushed along its track (it can still be turned).")
     lines.append("")
 
     lines += ["## Setup", "",
               f"- The party enters at {L(b.entry)}."]
-    for did in sorted({t.opens for t in targets if t.opens}):
+    exits = {t.opens: t.colour for t in targets if t.opens}
+
+    def where(did: str) -> str:
         cells = sorted(b.doors.get(did, ()), key=lambda p: (p[1], p[0]))
-        where = f" ({L(cells[0])}–{L(cells[-1])})" if len(cells) > 1 else (f" ({L(cells[0])})" if cells else "")
-        lines.append(f"- The {did} door{where} stays locked until the target crystal is lit.")
+        return f" ({L(cells[0])}–{L(cells[-1])})" if len(cells) > 1 else (f" ({L(cells[0])})" if cells else "")
+
+    for did, colour in sorted(exits.items()):
+        if colour:
+            lines.append(f"- The {did} door{where(did)} is a {colour} door: it stays locked, and opens only when the target crystal is lit {colour}.")
+        else:
+            lines.append(f"- The {did} door{where(did)} stays locked until the target crystal is lit.")
+    for did in sorted(d for d in b.doors if d.startswith("gate") and d not in exits):
+        lines.append(f"- The {did}{where(did)} is shut. It blocks the beam and the way through.")
+    for y in range(b.height):
+        for x in range(b.width):
+            if b.terrain[y][x] is Terrain.PLATFORM:
+                state = "starts raised: it blocks the beam and the way" if (x, y) in b.raised_platforms else "starts lowered: the beam and creatures pass over it"
+                lines.append(f"- Platform at {L((x, y))} {state}.")
     for e in b.emitters:
         lines.append(f"- The beam fires {WORD[e.dir]} from the statue at {L(e.pos)}" + (f" ({e.colour})." if e.colour != "green" else "."))
     for t in targets:
         sides = " or ".join(sorted(WORD[d.reverse] for d in t.faces))
         colour = f", needs a {t.colour} beam" if t.colour else ""
         lines.append(f"- Target crystal at {L(t.pos)}, lit only by a beam arriving from the {sides} side{colour}.")
+    for dc in (c for c in b.crystals if c.role == "decoy"):
+        sides = " or ".join(sorted(WORD[d.reverse] for d in dc.faces))
+        lines.append(f"- Decoy crystal at {L(dc.pos)}: a {dc.colour} beam arriving from the {sides} side lights it, and nothing happens.")
     if traps:
         target_cells = {t.pos for t in targets}
         names = [L(t.pos) + (" (back of the target)" if t.pos in target_cells else "") for t in traps]
@@ -127,7 +147,7 @@ def gm_notes(p: Puzzle) -> str:
     for m in fixed:
         lines.append(f"- Fixed mirror {m.id} at {L(m.pos)}, facing {m.facing.name}" + (" (part of the wall)." if m.kind == "reflective_wall" else "."))
     for pl in b.plates:
-        lines.append(f"- Pressure plate at {L(pl.pos)}: while a creature stands on it, {_effects(b, pl)}.")
+        lines.append(f"- Pressure plate at {L(pl.pos)}: while a creature or a mirror pillar stands on it, {_effects(b, pl)}.")
     for pos, colour in sorted(b.filters.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         lines.append(f"- {colour.capitalize()} stained glass at {L(pos)}: a beam passing through it turns {colour}.")
     for sp in b.splitters:
@@ -141,7 +161,8 @@ def gm_notes(p: Puzzle) -> str:
         if m.kind == "track" and m.track:
             cells = sorted(m.track, key=lambda q: (q[1], q[0]))
             name += f" (track {L(cells[0])}–{L(cells[-1])})"
-        lines.append(f"| {name} | {L(m.pos)} | {m.facing.name} | {L(f.pos)} | {f.facing.name} |")
+        end = L(f.pos) + (" (in the pit)" if m.id in final.fallen_mirrors else " (on the plate)" if f.pos in b.plate_at else "")
+        lines.append(f"| {name} | {L(m.pos)} | {m.facing.name} | {end} | {f.facing.name} |")
     lines += ["", "Facing is the direction the mirror face looks; the beam turns 90° off the face and is blocked by the back.", ""]
 
     lines += ["## At the start", "", f"The beam runs {_beam_ranges(report.start)}.", ""]
@@ -151,7 +172,20 @@ def gm_notes(p: Puzzle) -> str:
               f"Cheapest solution: {p.cost} actions ({_count(p.pushes, 'push', 'pushes')}, {_count(rotations, 'quarter turn', 'quarter turns')}), {proof}.", "",
               _rounds_line(p), ""]
     if p.plates_held:
-        lines += [f"One PC must stand on the plate at {', '.join(L(pl.pos) for pl in b.plates if pl.id in p.plates_held)} for the solution to work.", ""]
+        cells = [L(pl.pos) for pl in b.plates if pl.id in p.plates_held]
+        if len(cells) == 1:
+            lines += [f"One PC must stand on the plate at {cells[0]} for the solution to work.", ""]
+        else:
+            lines += [f"{len(cells)} PCs must stand on the plates, one each at {' and '.join(cells)}, for the solution to work.", ""]
+    extras = []
+    for m in movable:
+        f = final.mirrors[m.id]
+        if m.id in final.fallen_mirrors:
+            extras.append(f"Mirror {m.id} falls into the pit at {L(f.pos)} and is lost: it was in the way.")
+        elif f.pos in b.plate_at:
+            extras.append(f"Mirror {m.id} ends on the pressure plate at {L(f.pos)} and holds it down, so nobody has to stand there.")
+    if extras:
+        lines += extras + [""]
     runs = _runs(p.plan)
     lines += ["### Moves, in a safe order", ""]
     lines += [f"{i}. {_move_line(a, n)}" for i, (a, n) in enumerate(runs, 1)]

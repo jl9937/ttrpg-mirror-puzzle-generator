@@ -63,7 +63,7 @@ class Splitter:
 class Crystal:
     id: str
     pos: Pos
-    role: Literal["target", "trap"]
+    role: Literal["target", "trap", "decoy"]  # a decoy lights up but does nothing
     faces: frozenset[Dir]
     colour: str | None = None
     opens: str | None = None
@@ -112,6 +112,7 @@ class Board:
     enemies: tuple[Enemy, ...] = ()
     raised_platforms: frozenset[Pos] = frozenset()
     open_doors: frozenset[str] = frozenset()
+    applied_plates: frozenset[str] = frozenset()  # plates whose effects this board already shows
 
     # --- lookups (cached: a Board never changes) ---------------------------
 
@@ -121,7 +122,23 @@ class Board:
 
     @cached_property
     def mirror_at(self) -> dict[Pos, Mirror]:
-        return {m.pos: m for m in self.mirrors.values()}
+        """Mirrors standing in the room. A mirror that fell into a pit is not one of them."""
+        return {m.pos: m for m in self.mirrors.values() if self.terrain_at(m.pos) is not Terrain.PIT}
+
+    @cached_property
+    def fallen_mirrors(self) -> frozenset[str]:
+        """Mirrors pushed into a pit: lost for good."""
+        return frozenset(m.id for m in self.mirrors.values() if self.terrain_at(m.pos) is Terrain.PIT)
+
+    @cached_property
+    def pressed_plates(self) -> frozenset[str]:
+        """Plates a mirror stands on, which holds them down."""
+        at = {m.pos for m in self.mirror_at.values()}
+        return frozenset(p.id for p in self.plates if p.pos in at)
+
+    @cached_property
+    def plate_at(self) -> dict[Pos, Plate]:
+        return {p.pos: p for p in self.plates}
 
     @cached_property
     def splitter_at(self) -> dict[Pos, Splitter]:
@@ -155,10 +172,18 @@ class Board:
         return m is not None and m.kind in ("static", "reflective_wall")
 
     def can_hold_mirror(self, pos: Pos) -> bool:
-        """A mirror may stand (or be pushed) here: floor with no fixed piece on it."""
-        if not self.in_bounds(pos) or self.terrain_at(pos) is not Terrain.FLOOR:
+        """A mirror may stand here and work: floor or a pressure plate (which it holds down),
+        with no fixed piece on it."""
+        if not self.in_bounds(pos) or self.terrain_at(pos) not in (Terrain.FLOOR, Terrain.PLATE):
             return False
         return not self._has_fixed_piece(pos)
+
+    def can_take_mirror(self, pos: Pos) -> bool:
+        """A mirror may be pushed here: where it can stand, or into a pit (where it is lost)."""
+        return self.can_hold_mirror(pos) or (self.in_bounds(pos) and self.terrain_at(pos) is Terrain.PIT)
+
+    def is_pit(self, pos: Pos) -> bool:
+        return self.in_bounds(pos) and self.terrain_at(pos) is Terrain.PIT
 
     def is_walkable(self, pos: Pos) -> bool:
         """People can walk here right now (ignoring movable mirrors)."""
@@ -184,8 +209,16 @@ class Board:
         gone = set(ids)
         return replace(self, mirrors={i: m for i, m in self.mirrors.items() if i not in gone})
 
+    def live(self) -> Board:
+        """The board with the plates that mirrors stand on held down. Use it for anything
+        that looks at the room as it is right now (the beam, where people can walk); never
+        move mirrors on a live board."""
+        return self.apply_plates(self.pressed_plates)
+
     def apply_plates(self, held: frozenset[str]) -> Board:
-        """The board as it is while the plates with these ids are held."""
+        """The board as it is while the plates with these ids are held. A plate already
+        applied to this board is not applied again."""
+        held = frozenset(held) - self.applied_plates
         if not held:
             return self
         mirrors = dict(self.mirrors)
@@ -205,7 +238,8 @@ class Board:
                     raised.discard(label_to_pos(eff.target))
                 elif eff.kind == "open_door":
                     opened.add(eff.target)
-        return replace(self, mirrors=mirrors, raised_platforms=frozenset(raised), open_doors=frozenset(opened))
+        return replace(self, mirrors=mirrors, raised_platforms=frozenset(raised), open_doors=frozenset(opened),
+                       applied_plates=self.applied_plates | held)
 
 
 # ---------------------------------------------------------------------------
@@ -312,8 +346,8 @@ def parse_ascii(text: str, pieces: Mapping[str, Any] | None = None) -> Board:
                 seen: set[Dir] = set()
                 for i, raw in enumerate(entries):
                     role = raw.get("role")
-                    if role not in ("target", "trap"):
-                        raise ParseError(f"{label}: crystal role must be 'target' or 'trap', got {role!r}")
+                    if role not in ("target", "trap", "decoy"):
+                        raise ParseError(f"{label}: crystal role must be 'target', 'trap' or 'decoy', got {role!r}")
                     faces = _parse_faces(raw.get("faces"), label)
                     if faces & seen:
                         raise ParseError(f"{label}: crystals in one cell have overlapping faces")

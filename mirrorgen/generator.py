@@ -13,9 +13,12 @@ Each attempt:
 Extra pieces (milestone M8) start from the solved layout, so each one matters:
 static mirrors and reflective walls are mirrors the solution uses, frozen in
 place; a pressure plate turns a static mirror into its solved facing; a colour
-filter sits on the solved beam and the target takes its colour; a track mirror is
-scrambled along one line, which becomes its track; a splitter sits in the source's
-first beam run.
+filter sits on the solved beam and the target takes its colour (which also makes
+the exit a coloured door); a decoy crystal of another colour sits where a near miss
+sends the beam; a raised platform sits on the solved beam with a plate that lowers
+it; a gate closes a gap in a wall that cuts the party off from a mirror it must
+move, with a plate that opens it; a track mirror is scrambled along one line, which
+becomes its track; a splitter sits in the source's first beam run.
 Everything random comes from one `random.Random(seed)`, so a seed always gives the
 same puzzle.
 """
@@ -464,7 +467,13 @@ def _place_enemies(puzzle: Puzzle, count: int, rng: random.Random) -> Puzzle:
 
 def _near_miss_walls(lay: _Layout, layouts: list[dict[str, tuple[Pos, Diag]]]) -> Counter:
     """Where the beam hits a wall when one mirror is turned or pushed one square."""
-    hits: Counter = Counter()
+    return Counter(end for end, _d, _colour in _near_miss_ends(lay, layouts))
+
+
+def _near_miss_ends(lay: _Layout, layouts: list[dict[str, tuple[Pos, Diag]]]) -> list[tuple[Pos, Dir, str]]:
+    """(wall square, travel direction, beam colour) for every beam that hits a wall when
+    one mirror is turned or pushed one square."""
+    out: list[tuple[Pos, Dir, str]] = []
     for placements in layouts:
         taken = {p for p, _ in placements.values()}
         for mid in sorted(placements):
@@ -480,10 +489,135 @@ def _near_miss_walls(lay: _Layout, layouts: list[dict[str, tuple[Pos, Diag]]]) -
                 if lay.char(q) == "." and q not in taken and (track is None or pos_to_label(q) in track):
                     variants.append({**placements, mid: (q, facing)})
             for v in variants:
-                for end, why in trace(lay.board(v)).ends:
+                beam = trace(lay.board(v))
+                for (end, why), d, colour in zip(beam.ends, beam.end_dirs, beam.end_colours):
                     if why == "wall":
-                        hits[end] += 1
-    return hits
+                        out.append((end, d, colour))
+    return out
+
+
+def _place_decoys(lay: _Layout, start: dict, solution: dict, count: int, rng: random.Random) -> None:
+    """Decoy crystals where near misses send a beam of another colour than the target needs:
+    they light up, and nothing happens."""
+    if not count:
+        return
+    target_colour = lay.targets[0].get("colour")
+    banned = {p for p, _ in trace(lay.board(start)).ends} | {p for p, _ in trace(lay.board(solution)).ends}
+    room = lay.room
+
+    def ok(p: Pos, d: Dir) -> bool:
+        return lay.char(p) == "#" and p not in banned and room.is_floor(_step(p, d.reverse))
+
+    hits = Counter((p, d, colour) for p, d, colour in _near_miss_ends(lay, [start, solution]) if colour != target_colour and ok(p, d))
+    chosen: list[tuple[Pos, Dir, str]] = []
+    for p, d, colour in sorted(hits, key=lambda k: (-hits[k], k[0][1], k[0][0], k[1].name, k[2])):
+        if len(chosen) < count and all(max(abs(p[0] - q[0]), abs(p[1] - q[1])) > 2 for q, _, _ in chosen):
+            chosen.append((p, d, colour))
+    if len(chosen) < count:  # no near miss of another colour: any wall square, in the beam's own colour
+        colour = next(c for c in ("green", *FILTER_COLOURS) if c != target_colour)
+        spare = sorted((p, d) for p, d in _border_cells(lay) if ok(p, d.reverse) and all(p != q for q, _, _ in chosen))
+        if len(spare) < count - len(chosen):
+            raise _Reject("no place for the decoy crystal")
+        chosen += [(p, d.reverse, colour) for p, d in rng.sample(spare, count - len(chosen))]
+    for p, d, colour in chosen:
+        lay.put(p, "*")
+        lay.pieces[pos_to_label(p)] = {"crystals": [{"role": "decoy", "faces": d.name, "colour": colour}]}
+
+
+def _place_platforms(lay: _Layout, solution, count: int, beam_cells, rng: random.Random) -> None:
+    """A raised platform on the solved beam, and a pressure plate (off the beam) that lowers it."""
+    mirror_cells = {p for p, _ in solution.values()}
+    for _ in range(count):
+        candidates = sorted(c for c in beam_cells if lay.char(c) == "." and c not in mirror_cells and c not in lay.reserved)
+        rng.shuffle(candidates)
+        for cell in candidates[:30]:
+            plates = [c for c in lay.free_floor() if c not in beam_cells and c != cell]
+            if not plates:
+                raise _Reject("no room for the platform's pressure plate")
+            plate = rng.choice(plates)
+            label = pos_to_label(cell)
+            lay.put(cell, "&")
+            lay.pieces[label] = {"platform": "raised"}
+            lay.put(plate, "+")
+            lay.pieces[pos_to_label(plate)] = {"plate": [{"lower_platform": label}]}
+            if _targets_lit(lay.board(solution)):
+                lay.reserved |= _around(cell) | {plate}
+                break
+            for c in (cell, plate):
+                lay.put(c, ".")
+                del lay.pieces[pos_to_label(c)]
+        else:
+            raise _Reject("no place for the platform")
+
+
+def _gaps(lay: _Layout) -> list[list[Pos]]:
+    """Gaps 1–3 squares wide in a wall: straight runs of floor with wall at both ends."""
+    room = lay.room
+
+    def inside(p: Pos) -> bool:
+        return 0 <= p[0] < room.width and 0 <= p[1] < room.height
+
+    out = []
+    for d in (Dir.E, Dir.S):
+        for y in range(room.height):
+            for x in range(room.width):
+                p = (x, y)
+                if lay.char(p) != "." or not inside(_step(p, d.reverse)) or lay.char(_step(p, d.reverse)) != "#":
+                    continue
+                run, q = [p], _step(p, d)
+                while len(run) < 4 and inside(q) and lay.char(q) == ".":
+                    run.append(q)
+                    q = _step(q, d)
+                if len(run) <= 3 and inside(q) and lay.char(q) == "#":
+                    out.append(run)
+    return out
+
+
+def _flood(cells: set[Pos], start: Pos) -> set[Pos]:
+    if start not in cells:
+        return set()
+    seen, todo = {start}, [start]
+    while todo:
+        x, y = todo.pop()
+        for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if q in cells and q not in seen:
+                seen.add(q)
+                todo.append(q)
+    return seen
+
+
+def _place_gates(lay: _Layout, start: dict, solution: dict, count: int, rng: random.Random) -> None:
+    """Close a gap in a wall with a door, so the party cannot reach a mirror it has to move, and
+    put a pressure plate on the party's side that opens it."""
+    room = lay.room
+    for i in range(count):
+        gid = "gate" if count == 1 else f"gate {i + 1}"
+        beams = set(trace(lay.board(start)).cells) | set(trace(lay.board(solution)).cells)
+        mirror_cells = {p for p, _ in start.values()} | {p for p, _ in solution.values()}
+        moved = [mid for mid in sorted(start) if start[mid] != solution[mid]]
+        walk = {(x, y) for y in range(room.height) for x in range(room.width) if lay.char((x, y)) in ".@+"}
+        options = []
+        for run in _gaps(lay):
+            if any(c in beams or c in mirror_cells or c in lay.reserved for c in run):
+                continue
+            region = _flood(walk - set(run), room.entry)
+            cut_off = [m for m in moved if not _around(start[m][0]) & region]
+            if not cut_off:
+                continue
+            plates = [c for c in lay.free_floor() if c in region and c not in beams]
+            if plates:
+                options.append((len(run), run, plates))
+        if not options:
+            raise _Reject("no place for a gate")
+        narrowest = min(n for n, _, _ in options)
+        _, run, plates = rng.choice([o for o in options if o[0] == narrowest])
+        for c in run:
+            lay.put(c, "%")
+        lay.pieces["doors"][gid] = sorted(pos_to_label(c) for c in run)
+        plate = rng.choice(plates)
+        lay.put(plate, "+")
+        lay.pieces[pos_to_label(plate)] = {"plate": [{"open_door": gid}]}
+        lay.reserved |= {c for r in run for c in _around(r)} | {plate}
 
 
 def _place_traps(lay: _Layout, start: dict, solution: dict, count: int, rng: random.Random) -> None:
@@ -554,6 +688,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     used = {rename[m] for m in used if m in rename}
     tracks = {rename[m] for m in tracks}
     _place_filters(lay, solution, p.filters, solved_cells, rng)
+    _place_platforms(lay, solution, p.platforms, solved_cells, rng)
 
     start = _scramble(lay, solution, used, tracks, config, rng)
     for mid in sorted(tracks):
@@ -564,7 +699,9 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         raise _Reject("the start already lights the target")
     if room.entry in beam.cells:
         raise _Reject("the start beam crosses the entry")
+    _place_decoys(lay, start, solution, p.decoys, rng)
     _place_traps(lay, start, solution, p.trap_crystals, rng)
+    _place_gates(lay, start, solution, p.gates, rng)
     board = lay.board(start)
     beam = trace(board)
     if beam.triggered or beam.lit:
@@ -597,7 +734,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         raise _Reject("the cheapest solution skips a fixed mirror")
     if any(final.mirrors[m].pos == board.mirrors[m].pos for m in tracks):
         raise _Reject("the cheapest solution leaves a track mirror where it is")
-    if {pl.id for pl in board.plates} - puzzle.plates_held:
+    if {pl.id for pl in board.plates} - (puzzle.plates_held | final.pressed_plates):
         raise _Reject("the cheapest solution does not need the pressure plate")
     if any(sp.pos not in end.cells for sp in board.splitters[:1]):
         raise _Reject("the cheapest solution skips the splitter")

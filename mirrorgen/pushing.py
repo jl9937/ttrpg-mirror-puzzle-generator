@@ -68,18 +68,27 @@ class Unknown:
 PlanResult = Found | Infeasible | Unknown
 
 
+def _optimistic(board: Board) -> Board:
+    """Every door open and every platform lowered: where people could ever walk, for
+    lower bounds (a plate held later may open a door)."""
+    return replace(board, open_doors=frozenset(board.doors), raised_platforms=frozenset())
+
+
 class PushMap:
     """Push distances for one mirror at a time, ignoring every other mirror.
 
     State = (mirror cell, which region of the floor the pusher is in). A region is
-    a connected component of the walkable cells minus the mirror's own cell.
+    a connected component of the walkable cells minus the mirror's own cell. Doors
+    count as open, so the distances are lower bounds even when a plate opens one.
+    A mirror pushed into a pit stays there.
     """
 
     def __init__(self, board: Board, allow_pull: bool):
         self.board = board
         self.allow_pull = allow_pull
+        opt = _optimistic(board)
         self.walkable = {
-            (x, y) for y in range(board.height) for x in range(board.width) if board.is_walkable((x, y))
+            (x, y) for y in range(board.height) for x in range(board.width) if opt.is_walkable((x, y))
         }
         self._regions: dict[Pos, dict[Pos, int]] = {}
         self._dist: dict[str, dict[Pos, int]] = {}
@@ -113,7 +122,7 @@ class PushMap:
         board = self.board
         if self.allow_pull:
             # Pulling is not modelled: drop the bound (0 pushes anywhere a mirror may stand).
-            cells = [(x, y) for y in range(board.height) for x in range(board.width) if board.can_hold_mirror((x, y))]
+            cells = [(x, y) for y in range(board.height) for x in range(board.width) if board.can_take_mirror((x, y))]
             if mirror.track is not None:
                 cells = [p for p in cells if p in mirror.track]
             dist = {p: 0 for p in cells}
@@ -125,11 +134,13 @@ class PushMap:
             queue = deque([(mirror.pos, start_region, 0)])
             while queue:
                 m, region, steps = queue.popleft()
+                if board.is_pit(m):
+                    continue  # fallen in: it never moves again
                 regions = self._regions_without(m)
                 for d in Dir:
                     stand = (m[0] - d.dx, m[1] - d.dy)
                     dest = (m[0] + d.dx, m[1] + d.dy)
-                    if regions.get(stand) != region or not board.can_hold_mirror(dest):
+                    if regions.get(stand) != region or not board.can_take_mirror(dest):
                         continue
                     if mirror.track is not None and dest not in mirror.track:
                         continue
@@ -166,14 +177,39 @@ def _turns(a: Diag, b: Diag) -> list[str]:
 
 
 class _World:
-    """Static facts for one board: where people can walk, where mirrors can stand."""
+    """Static facts for one board: where people can walk, where mirrors can be pushed.
+
+    A mirror standing on a plate holds it down, which may open a door or move a
+    platform; `sub(cells)` gives the world for the plates the mirrors at `cells` hold.
+    """
 
     def __init__(self, board: Board):
         self.board = board
         cells = [(x, y) for y in range(board.height) for x in range(board.width)]
         self.walk = frozenset(p for p in cells if board.is_walkable(p))
-        self.hold = frozenset(p for p in cells if board.can_hold_mirror(p))
+        self.hold = frozenset(p for p in cells if board.can_take_mirror(p))
+        self.pits = frozenset(p for p in cells if board.is_pit(p))
+        opt = _optimistic(board)
+        self.opt_walk = frozenset(p for p in cells if opt.is_walkable(p))
+        # plates that change where people walk, and are not already held
+        self.walk_plates = {
+            p.pos: p.id for p in board.plates
+            if p.id not in board.applied_plates and any(e.kind != "rotate_mirror" for e in p.effects)
+        }
+        self._sub: dict[frozenset[str], _World] = {}
         self._rev: dict[tuple[str, Pos], dict[Pos, int]] = {}
+
+    def sub(self, cells) -> _World:
+        """The world while mirrors stand at `cells` (holding down any plates there)."""
+        if not self.walk_plates:
+            return self
+        pressed = frozenset(pid for pos, pid in self.walk_plates.items() if pos in cells)
+        if not pressed:
+            return self
+        w = self._sub.get(pressed)
+        if w is None:
+            w = self._sub[pressed] = _World(self.board.apply_plates(pressed))
+        return w
 
     def reach(self, start: Pos, occupied) -> set[Pos]:
         """Cells the pusher can walk to from `start` (mirrors block)."""
@@ -192,6 +228,8 @@ class _World:
 
     def moves(self, mirror: Mirror, m: Pos, occupied, region, allow_pull: bool):
         """Legal pushes (and pulls) of `mirror` standing at `m`: (dir, stand, new mirror cell, new pusher cell)."""
+        if m in self.pits:
+            return  # it fell in
         for d in Dir:
             dx, dy = d.dx, d.dy
             dest = (m[0] + dx, m[1] + dy)
@@ -220,12 +258,13 @@ class _World:
             cell = queue.popleft()
             for d in Dir:
                 src = (cell[0] - d.dx, cell[1] - d.dy)  # a mirror at src, moved by d, lands on cell
-                if src in dist or src not in self.hold:
+                if src in dist or src not in self.hold or src in self.pits:
                     continue
                 if mirror.track is not None and (cell not in mirror.track or src not in mirror.track):
                     continue
                 stand = (src[0] - d.dx, src[1] - d.dy)
-                ok = stand in self.walk or (allow_pull and cell in self.walk and (cell[0] + d.dx, cell[1] + d.dy) in self.walk)
+                walk = self.opt_walk  # a door may open later, so assume it is open
+                ok = stand in walk or (allow_pull and cell in walk and (cell[0] + d.dx, cell[1] + d.dy) in walk)
                 if ok:
                     dist[src] = dist[cell] + 1
                     queue.append(src)
@@ -239,7 +278,7 @@ def _movable(board: Board) -> list[Mirror]:
 
 def pusher_reach(board: Board, pusher: Pos | None = None) -> set[Pos]:
     """Cells the pusher can walk to (from the entry cell by default)."""
-    world = _World(board)
+    world = _World(board.live())
     occupied = {m.pos for m in board.mirrors.values()}
     return world.reach(board.entry if pusher is None else pusher, occupied)
 
@@ -247,7 +286,7 @@ def pusher_reach(board: Board, pusher: Pos | None = None) -> set[Pos]:
 def legal_pushes(board: Board, rules: Rules | None = None, pusher: Pos | None = None) -> list[Action]:
     """Every push (and pull, if the rules allow) available right now."""
     rules = rules or Rules()
-    world = _World(board)
+    world = _World(board.live())
     occupied = {m.pos for m in board.mirrors.values()}
     region = world.reach(board.entry if pusher is None else pusher, occupied)
     out = []
@@ -318,7 +357,7 @@ def plan_pushes(
     if h0 < 0:
         return Infeasible()
     occupied0 = set(start_cells)
-    region0 = world.reach(applied.entry, occupied0)
+    region0 = world.sub(occupied0).reach(applied.entry, occupied0)
     if not region0:
         return Infeasible()
     done0 = tuple(not x for x in need)
@@ -339,7 +378,10 @@ def plan_pushes(
     while heap:
         f, _ng, _c, g, idx, cells, pusher, done = heapq.heappop(heap)
         occupied = set(cells)
-        region = world.reach(pusher, occupied)
+        here = world.sub(occupied)
+        region = here.reach(pusher, occupied)
+        if not region:
+            continue  # a door shut on the pusher
         key = (cells, min(region), done)
         if best_g.get(key, g) < g:
             continue
@@ -358,13 +400,15 @@ def plan_pushes(
             return Unknown(f"node limit {max_nodes} reached")
         for i, mirror in enumerate(mirrors):
             m = cells[i]
-            for d, kind, stand, dest, new_pusher in world.moves(mirror, m, occupied, region, allow_pull):
+            for d, kind, stand, dest, new_pusher in here.moves(mirror, m, occupied, region, allow_pull):
                 new_cells = cells[:i] + (dest,) + cells[i + 1 :]
                 hh = h(new_cells)
                 if hh < 0:
                     continue
                 new_occ = set(new_cells)
-                new_region = world.reach(new_pusher, new_occ)
+                new_region = world.sub(new_occ).reach(new_pusher, new_occ)
+                if not new_region:
+                    continue
                 new_done, fresh = settle(new_cells, new_region, done)
                 nkey = (new_cells, min(new_region), new_done)
                 ng = g + 1

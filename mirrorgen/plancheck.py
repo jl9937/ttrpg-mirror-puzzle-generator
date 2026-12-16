@@ -21,6 +21,7 @@ def _walkable_free(board: Board, p: Pos) -> bool:
 
 
 def _can_walk(board: Board, a: Pos, b: Pos) -> bool:
+    board = board.live()  # a mirror on a plate may have opened a door
     if not (_walkable_free(board, a) and _walkable_free(board, b)):
         return False
     seen, todo = {a}, [a]
@@ -48,6 +49,8 @@ def check_plan(board: Board, plan, goal=None, rules: Rules | None = None) -> Boa
         mirror = board.mirrors.get(act.mirror_id)
         if mirror is None or mirror.kind not in ("movable", "track"):
             raise PlanError(f"{where}: not a movable mirror")
+        if mirror.id in board.fallen_mirrors:
+            raise PlanError(f"{where}: {mirror.id} fell into the pit at {mirror.pos} and is lost")
         if not _can_walk(board, pusher, act.pusher_from):
             raise PlanError(f"{where}: pusher cannot reach {act.pusher_from}")
         pusher = act.pusher_from
@@ -74,11 +77,11 @@ def check_plan(board: Board, plan, goal=None, rules: Rules | None = None) -> Boa
                 raise PlanError(f"{where}: pusher is not in front of the mirror")
             dest = pusher
             new_pusher = (pusher[0] + d.dx, pusher[1] + d.dy)
-            if not _walkable_free(board, new_pusher):
+            if not _walkable_free(board.live(), new_pusher):
                 raise PlanError(f"{where}: pusher has nowhere to step back to")
         else:
             raise PlanError(f"{where}: unknown action kind")
-        if not board.can_hold_mirror(dest) or dest in board.mirror_at:
+        if not board.can_take_mirror(dest) or dest in {m.pos for m in board.mirrors.values()}:
             raise PlanError(f"{where}: mirror cannot go to {dest}")
         if mirror.track is not None and dest not in mirror.track:
             raise PlanError(f"{where}: leaves its track")

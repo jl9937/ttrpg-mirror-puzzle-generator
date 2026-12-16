@@ -32,7 +32,6 @@ enemies = 2
 
 [rules]
 allow_pull = false
-mirrors_press_plates = false
 beam_crossing = "allowed"        # allowed | forbidden
 diagonal_walls_reflect = false
 max_players_on_plates = 1

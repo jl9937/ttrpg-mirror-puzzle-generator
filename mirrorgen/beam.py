@@ -31,10 +31,12 @@ class BeamResult:
     lit: dict[str, str] = field(default_factory=dict)  # target id -> colour that lit it
     wrong_colour: set[str] = field(default_factory=set)
     triggered: set[str] = field(default_factory=set)  # trap ids
+    decoys: dict[str, str] = field(default_factory=dict)  # decoy crystal id -> colour that lit it
     crossings: set[Pos] = field(default_factory=set)
     looped: bool = False
     ends: list[tuple[Pos, str]] = field(default_factory=list)  # where each head stopped, and why
     end_dirs: list[Dir] = field(default_factory=list)  # travel direction of each head when it stopped
+    end_colours: list[str] = field(default_factory=list)  # colour of each head when it stopped
 
 
 def _build_reflect_table() -> dict[tuple[Diag, Dir], Dir | None]:
@@ -65,6 +67,8 @@ _STOPPING_TERRAIN = {Terrain.WALL: "wall", Terrain.PILLAR: "pillar", Terrain.DOO
 
 
 def trace(board: Board) -> BeamResult:
+    """Follow every beam. Plates that mirrors stand on are held down (`Board.live`)."""
+    board = board.live()
     result = BeamResult()
     cells = result.cells
     cap = 4 * board.width * board.height * 4
@@ -97,11 +101,13 @@ def trace(board: Board) -> BeamResult:
                 close_segment(last)
                 result.ends.append((last, "edge"))
                 result.end_dirs.append(d)
+                result.end_colours.append(colour)
                 break
             if p in emitter_at:
                 close_segment(last)
                 result.ends.append((p, "emitter"))
                 result.end_dirs.append(d)
+                result.end_colours.append(colour)
                 break
             cs = crystals_at.get(p)
             if cs is not None:
@@ -110,12 +116,16 @@ def trace(board: Board) -> BeamResult:
                     if d in cr.faces:
                         if cr.role == "trap":
                             result.triggered.add(cr.id)
+                        elif cr.role == "decoy":
+                            if cr.colour is None or cr.colour == colour:
+                                result.decoys[cr.id] = colour
                         elif cr.colour is None or cr.colour == colour:
                             result.lit[cr.id] = colour
                         else:
                             result.wrong_colour.add(cr.id)
                 result.ends.append((p, "crystal"))
                 result.end_dirs.append(d)
+                result.end_colours.append(colour)
                 break
             t = terrain[p[1]][p[0]]
             reason = _STOPPING_TERRAIN.get(t)
@@ -125,6 +135,7 @@ def trace(board: Board) -> BeamResult:
                 close_segment(last)
                 result.ends.append((p, reason))
                 result.end_dirs.append(d)
+                result.end_colours.append(colour)
                 break
 
             key = (p, d, colour, eid)
@@ -133,6 +144,7 @@ def trace(board: Board) -> BeamResult:
                 result.looped = True
                 result.ends.append((p, "loop"))
                 result.end_dirs.append(d)
+                result.end_colours.append(colour)
                 break
             visited.add(key)
 
@@ -143,6 +155,7 @@ def trace(board: Board) -> BeamResult:
                     close_segment(last)
                     result.ends.append((p, "mirror_back"))
                     result.end_dirs.append(d)
+                    result.end_colours.append(colour)
                     break
                 cells.setdefault(p, set()).add((eid, colour))
                 close_segment(p)

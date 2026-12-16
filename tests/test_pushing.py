@@ -45,7 +45,7 @@ def solved(board, g, rules=None, **kw):
 # ---- legal moves -----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("blocker", ["#", "o", "_", "=", "B"])
+@pytest.mark.parametrize("blocker", ["#", "o", "=", "B"])  # pits and plates: test_pits_and_plates.py
 def test_push_onto_a_blocked_cell_is_not_legal(blocker):
     board = mk([".....", f"@.A{blocker}.", "....."], {"A": {"facing": "NE"}, "B": {"facing": "NE"}})
     assert ("A", Dir.E) not in pushes_of(board)
@@ -57,9 +57,9 @@ def test_push_onto_plain_floor_is_legal():
     assert ("A", Dir.E) in pushes_of(board)
 
 
-def test_push_onto_a_plate_is_not_legal_by_default():
-    board = mk([".....", "@.A+.", "....."], {"A": {"facing": "NE"}, "D1": {"plate": [{"open_door": "x"}]}})
-    assert ("A", Dir.E) not in pushes_of(board)
+def test_push_onto_a_plate_is_legal():
+    board = mk([".....", "@.A+.", "....."], {"A": {"facing": "NE"}})
+    assert ("A", Dir.E) in pushes_of(board)
 
 
 def test_pusher_cannot_stand_inside_a_mirror_or_wall_side():
