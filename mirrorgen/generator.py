@@ -23,7 +23,7 @@ from mirrorgen.config import GenConfig
 from mirrorgen.geometry import Diag, Dir, Pos, pos_to_label
 from mirrorgen.puzzle import NotSolvable, Puzzle, make_puzzle
 from mirrorgen.solver import search_goal_configs
-from mirrorgen.templates import Room, build_room
+from mirrorgen.templates import Room, RoomError, build_room
 
 GOAL_NODES = 100_000
 PICK_NODES = 20_000  # picking a solution only needs some good layouts, not all of them
@@ -130,12 +130,12 @@ def _place_source_and_target(lay: _Layout, rng: random.Random) -> None:
         face = room.statue_face
         lay.put(room.statue, "*")
         lay.pieces[pos_to_label(room.statue)] = {"crystals": [
-            {"role": "target", "faces": face.name}, {"role": "trap", "faces": face.reverse.name}]}
+            {"role": "target", "faces": face.name, "opens": room.exit}, {"role": "trap", "faces": face.reverse.name}]}
         target, target_front = room.statue, _step(room.statue, face.reverse)
     else:
         tpos, inward = rng.choice(border)
         lay.put(tpos, "*")
-        lay.pieces[pos_to_label(tpos)] = {"crystals": [{"role": "target", "faces": inward.reverse.name}]}
+        lay.pieces[pos_to_label(tpos)] = {"crystals": [{"role": "target", "faces": inward.reverse.name, "opens": room.exit}]}
         target, target_front = tpos, _step(tpos, inward)
     lay.reserved |= {target_front}
     far = [(p, d) for p, d in border if lay.char(p) == "#" and abs(p[0] - target[0]) + abs(p[1] - target[1]) >= (room.width + room.height) // 3]
@@ -263,7 +263,10 @@ def _place_traps(lay: _Layout, start: dict, solution: dict, count: int, rng: ran
 
 
 def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
-    room = build_room(config, rng)
+    try:
+        room = build_room(config, rng)
+    except RoomError as e:
+        raise _Reject(str(e)) from None
     lay = _Layout(room)
     _place_source_and_target(lay, rng)
     p = config.pieces

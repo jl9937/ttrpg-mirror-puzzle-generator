@@ -75,7 +75,19 @@ def _star(cx: float, cy: float, r: float) -> str:
     return _points(pts)
 
 
-def _terrain(board: Board, out: list[str]) -> None:
+def _padlock(px: float, py: float) -> str:
+    cx = px + CELL / 2
+    return (_el("rect", x=cx - 6, y=py + CELL / 2 - 2, width=12, height=10, fill="#fff")
+            + f'<path d="M{_n(cx - 4)},{_n(py + CELL / 2 - 2)} v-4 a4,4 0 0 1 8,0 v4" fill="none" stroke="#fff" stroke-width="2"/>')
+
+
+def _terrain(board: Board, out: list[str], beam: BeamResult) -> None:
+    # exit doors: door id -> open? (open once a target crystal that opens it is lit)
+    exits: dict[str, bool] = {}
+    for c in board.crystals:
+        if c.role == "target" and c.opens:
+            exits[c.opens] = exits.get(c.opens, False) or c.id in beam.lit
+    door_at = board.door_at
     for y in range(board.height):
         for x in range(board.width):
             pos = (x, y)
@@ -83,6 +95,11 @@ def _terrain(board: Board, out: list[str]) -> None:
             px, py = _xy(pos)
             if t is Terrain.WALL:
                 out.append(_el("rect", x=px, y=py, width=CELL, height=CELL, fill="#000"))
+            elif t is Terrain.DOOR and door_at.get(pos) in exits:
+                if exits[door_at[pos]]:
+                    out.append(f'<g class="door exit open">{_el("rect", x=px + 1, y=py + 1, width=CELL - 2, height=CELL - 2, fill="#fff", stroke="#000", stroke_dasharray="3 3")}</g>')
+                else:
+                    out.append(f'<g class="door exit locked">{_el("rect", x=px, y=py, width=CELL, height=CELL, fill="#555")}{_padlock(px, py)}</g>')
             elif t is Terrain.DOOR:
                 out.append(f'<g class="door">{_el("rect", x=px, y=py, width=CELL, height=CELL, fill="#888")}'
                            f'{_el("line", x1=px + 4, y1=py + CELL / 2, x2=px + CELL - 4, y2=py + CELL / 2, stroke="#fff", stroke_width=2)}</g>')
@@ -231,7 +248,7 @@ def svg_map(board: Board, beam: BeamResult | None = None, *, ghosts: dict[str, P
     width = MARGIN + board.width * CELL + PAD
     height = MARGIN + board.height * CELL + PAD
     out: list[str] = []
-    _terrain(board, out)
+    _terrain(board, out, beam)
     _grid(board, out)
     _tracks(board, out)
     legend = _beam(board, beam, out)

@@ -53,6 +53,7 @@ def test_default_config_loads():
         ({"rules": {"beam_crossing": "sometimes"}}, "beam_crossing"),
         ({"room": {"entry": "E", "doors": ["N", "S"]}}, "entry"),
         ({"difficulty": {"min_mirrors_in_solution": 5}}, "min_mirrors_in_solution"),
+        ({"room": {"doors": ["N"], "entry": "N"}}, "exit door"),
     ],
 )
 def test_bad_config_is_a_clear_error(sections, words):
@@ -74,6 +75,11 @@ def test_octagon_cuts_its_corners():
 def test_rectangle_has_no_cut():
     room = build_room(cfg(room={"template": "rectangle"}), random.Random(1))
     assert room.terrain[1][1] == Terrain.FLOOR
+
+
+def test_room_has_an_exit_door_that_is_not_the_entry():
+    room = build_room(cfg(room={"doors": ["N", "E", "S"], "entry": "S"}), random.Random(2))
+    assert room.exit in room.doors and room.exit != "south"
 
 
 def test_doors_and_entry():
@@ -102,9 +108,71 @@ def test_reflective_corners_when_the_rule_is_on():
     assert {m.facing for m in nw} == {Diag.SE}
 
 
+def _floor(room):
+    return {(x, y) for y in range(room.height) for x in range(room.width) if room.terrain[y][x] is Terrain.FLOOR}
+
+
+def _reachable(room, start):
+    floor, seen, todo = _floor(room), {start}, [start]
+    while todo:
+        x, y = todo.pop()
+        for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if q in floor and q not in seen:
+                seen.add(q)
+                todo.append(q)
+    return seen
+
+
+def _ring(cells):
+    return {(x + dx, y + dy) for x, y in cells for dx in (-1, 0, 1) for dy in (-1, 0, 1)} - set(cells)
+
+
+@pytest.mark.parametrize("template", ["rectangle", "octagon", "partition"])
+@pytest.mark.parametrize("seed", range(8))
+def test_interior_walls(template, seed):
+    config = cfg(room={"template": template, "interior_walls": 3, "wall_length": [3, 6]})
+    room = build_room(config, random.Random(seed))
+    assert len(room.interior_walls) == 3
+    for seg in room.interior_walls:
+        assert 3 <= len(seg) <= 6
+        xs, ys = {x for x, _ in seg}, {y for _, y in seg}
+        assert len(xs) == 1 or len(ys) == 1  # straight
+        assert len(xs) * len(ys) == len(seg) or len(xs) + len(ys) - 1 == len(seg)  # no gaps
+        assert all(room.terrain[y][x] is Terrain.WALL for x, y in seg)
+    # every floor square can be reached: no sealed pockets
+    assert _reachable(room, room.entry) == _floor(room)
+    # a one-square gap around each segment, except a spur's end against the outer wall
+    door_cells = {p for cells in room.doors.values() for p in cells}
+    for i, seg in enumerate(room.interior_walls):
+        others = {p for j, s in enumerate(room.interior_walls) if j != i for p in s}
+        assert not _ring(seg) & others
+        assert not _ring(seg) & ({room.entry} | door_cells)
+        touching = [p for p in _ring(seg) if room.terrain[p[1]][p[0]] is not Terrain.FLOOR and p not in others]
+        border = [p for p in touching if p[0] in (0, room.width - 1) or p[1] in (0, room.height - 1)]
+        assert touching == border  # only the outer wall, never a cut corner or the partition
+        assert len(border) in (0, 3)  # free-standing, or a spur meeting the wall end-on
+
+
+def test_interior_walls_are_deterministic_and_off_by_default():
+    config = cfg(room={"interior_walls": 4})
+    a, b = build_room(config, random.Random(5)), build_room(config, random.Random(5))
+    assert a.interior_walls == b.interior_walls
+    assert build_room(cfg(room={"interior_walls": 0}), random.Random(5)).interior_walls == []
+
+
+@pytest.mark.parametrize(
+    "room, words",
+    [({"interior_walls": -1}, "interior_walls"), ({"wall_length": [5, 3]}, "wall_length"),
+     ({"wall_length": [1, 3]}, "wall_length"), ({"interior_walls": 2, "wall_length": [3, 30]}, "wall_length")],
+)
+def test_bad_interior_wall_settings(room, words):
+    with pytest.raises(ConfigError, match=words):
+        cfg(room=room)
+
+
 # ---- generator ---------------------------------------------------------------------------
 
-FAST = cfg(difficulty={"min_actions": 4, "max_actions": 16, "min_mirrors_in_solution": 2, "max_attempts": 200})
+FAST = cfg(room={"interior_walls": 3}, difficulty={"min_actions": 4, "max_actions": 16, "min_mirrors_in_solution": 2, "max_attempts": 200})
 
 
 def test_same_seed_same_puzzle_and_different_seed_different_puzzle():
@@ -138,6 +206,20 @@ def check_invariants(p, config: GenConfig):
     # enough mirrors really steer the beam in the solution
     on_beam = [m for m in final.mirrors.values() if m.kind == "movable" and m.pos in end.cells]
     assert len(on_beam) >= d.min_mirrors_in_solution
+    # the room has a way out: every target opens an exit door, which is not the entry door
+    entry_door = next(did for did, cells in board.doors.items() if any(abs(board.entry[0] - x) + abs(board.entry[1] - y) == 1 for x, y in cells))
+    exits = {c.opens for c in board.crystals if c.role == "target"}
+    assert exits and None not in exits and entry_door not in exits
+    assert exits <= set(board.doors)
+    # interior walls really are there: count solid squares inside the outer wall
+    # (crystals and the beam source sit on wall squares, so count those too)
+    def inner_solid(terrain, extra=()):
+        h, w = len(terrain), len(terrain[0])
+        solid = {(x, y) for y in range(h) for x in range(w) if terrain[y][x] is Terrain.WALL} | set(extra)
+        return sum(1 for x, y in solid if 0 < x < w - 1 and 0 < y < h - 1)
+    bare = build_room(replace(config, room=replace(config.room, interior_walls=0)), random.Random(0))
+    on_walls = [c.pos for c in board.crystals] + [e.pos for e in board.emitters]
+    assert inner_solid(board.terrain, on_walls) >= inner_solid(bare.terrain) + config.room.interior_walls * config.room.wall_length[0]
 
 
 @pytest.mark.parametrize("template", ["octagon", "rectangle", "partition"])

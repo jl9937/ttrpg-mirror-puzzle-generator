@@ -217,3 +217,29 @@ def replace_seed(p, seed):
     from dataclasses import replace
 
     return replace(p, seed=seed)
+
+
+EXIT_MAP = """\
+###%%###
+#@.....#
+#>.A...#
+#......#
+#####*##"""
+EXIT_PIECES = {"A": {"facing": "NW"}, "doors": {"north": ["D1", "E1"]},
+               "F5": {"crystals": [{"role": "target", "faces": "S", "opens": "north"}]}}
+
+
+def test_exit_door_is_drawn_locked_then_open():
+    board = parse_ascii(EXIT_MAP, EXIT_PIECES)
+    p = make_puzzle(board, Rules(), name="exit")
+    start = ET.fromstring(svg_map(p.board))
+    solved = ET.fromstring(svg_map(p.final_board()))
+    def door_classes(svg):
+        return sorted(g.get("class") for g in svg.iter("{http://www.w3.org/2000/svg}g") if "door" in (g.get("class") or ""))
+    assert door_classes(start) == ["door exit locked"] * 2
+    assert door_classes(solved) == ["door exit open"] * 2
+
+
+def test_gm_notes_name_the_exit_door():
+    p = make_puzzle(parse_ascii(EXIT_MAP, EXIT_PIECES), Rules(), name="exit")
+    assert "The north door (D1–E1) stays locked until the target crystal is lit." in gm_notes(p)

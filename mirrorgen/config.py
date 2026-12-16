@@ -28,6 +28,8 @@ class RoomConfig:
     corner_cut: int = 3
     doors: tuple[str, ...] = ("N", "S")
     entry: str = "N"
+    interior_walls: int = 0  # straight wall segments inside the room
+    wall_length: tuple[int, int] = (3, 6)  # shortest and longest segment
 
 
 @dataclass(frozen=True)
@@ -120,6 +122,14 @@ def validate(c: GenConfig) -> None:
         raise ConfigError("[room] doors must list distinct sides from N, E, S, W")
     if r.entry not in r.doors:
         raise ConfigError(f"[room] entry {r.entry!r} must be one of the doors {list(r.doors)}")
+    if len(r.doors) < 2:
+        raise ConfigError("[room] the room needs an exit door besides the entry: list at least two doors")
+    if not isinstance(r.interior_walls, int) or not 0 <= r.interior_walls <= 12:
+        raise ConfigError(f"[room] interior_walls must be a whole number 0–12, not {r.interior_walls!r}")
+    longest = min(r.width, r.height) - 4 if r.interior_walls else 99  # only matters when there are walls
+    wl = r.wall_length
+    if not (isinstance(wl, tuple) and len(wl) == 2 and all(isinstance(v, int) for v in wl) and 2 <= wl[0] <= wl[1] <= longest):
+        raise ConfigError(f"[room] wall_length must be [shortest, longest] with 2 <= shortest <= longest <= {longest}, not {list(wl) if isinstance(wl, tuple) else wl!r}")
     for f in fields(PieceConfig):
         v = getattr(p, f.name)
         if not isinstance(v, int) or v < 0:
@@ -129,7 +139,7 @@ def validate(c: GenConfig) -> None:
             raise ConfigError(f"[pieces] {name} = {getattr(p, name)} is not supported by the generator yet (only {allowed})")
     if not 1 <= p.movable_mirrors <= 8:
         raise ConfigError("[pieces] movable_mirrors must be 1–8")
-    interior = (r.width - 2) * (r.height - 2) - 4 * r.corner_cut * (r.corner_cut + 1) // 2
+    interior = (r.width - 2) * (r.height - 2) - 4 * r.corner_cut * (r.corner_cut + 1) // 2 - r.interior_walls * wl[1]
     needed = p.pillars + p.pits + p.glass + p.movable_mirrors
     if needed * 2 > interior:
         raise ConfigError(f"[room] too small for its pieces: {needed} pieces need at least {needed * 2} floor squares, the room has about {interior}")

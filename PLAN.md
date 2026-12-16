@@ -304,7 +304,7 @@ removed from the board, with static pieces kept.
 
 ### 6.4 Generator
 Rejection sampling: cheap, simple and easy to test.
-1. Build a room from a template (`rectangle`, `octagon`, `partition`) with doors and a party entry.
+1. Build a room from a template (`rectangle`, `octagon`, `partition`) with doors and a party entry, then add `interior_walls` straight wall segments (spurs from the outer wall, or free-standing). Each segment keeps a one-square gap from every other wall except where a spur meets the outer wall, so no part of the room is ever sealed off.
 2. Place the emitter(s) on walls, firing inward. Place target(s) with a required face, on a wall or on a statue mid-room.
 3. Scatter obstacles by count: pillars, pits, glass, reflective walls, static mirrors, splitters, filters, plates. Use a seeded `random.Random(seed)` and nothing else random.
 4. Run `find_goal_configs` with all movable mirrors available. Reject if there is no solution, or if the best solution uses fewer than `min_mirrors_in_solution`.
@@ -348,6 +348,8 @@ height = 15
 corner_cut = 3
 doors = ["N", "S"]
 entry = "N"
+interior_walls = 3        # straight wall segments inside the room
+wall_length = [3, 6]      # shortest and longest segment
 
 [pieces]
 emitters = 1
@@ -476,6 +478,7 @@ Each milestone: write its tests → watch them fail → implement → all green 
 - Templates: octagon corners are cut by `corner_cut`; partition has a solid middle wall with reflective ends when `diagonal_walls_reflect` is set.
 
 ### M8: Features, one at a time (each has solver + generator + render tests)
+0. Interior walls (added after reviewing the first samples: rooms looked too open, which also made puzzles easy). Tests: the requested number of straight segments, each within `wall_length`; every floor square reachable from the entry; segments never touch each other, the doors, the entry or the cut corners; spurs touch the outer wall at one end only; same seed, same walls.
 1. Static mirrors and reflective walls.
 2. Track mirrors.
 3. Pits and glass walls.

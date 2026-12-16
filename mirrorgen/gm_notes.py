@@ -72,6 +72,10 @@ def gm_notes(p: Puzzle) -> str:
 
     lines += ["## Setup", "",
               f"- The party enters at {L(b.entry)}."]
+    for did in sorted({t.opens for t in targets if t.opens}):
+        cells = sorted(b.doors.get(did, ()), key=lambda p: (p[1], p[0]))
+        where = f" ({L(cells[0])}–{L(cells[-1])})" if len(cells) > 1 else (f" ({L(cells[0])})" if cells else "")
+        lines.append(f"- The {did} door{where} stays locked until the target crystal is lit.")
     for e in b.emitters:
         lines.append(f"- The beam fires {WORD[e.dir]} from the statue at {L(e.pos)}" + (f" ({e.colour})." if e.colour != "green" else "."))
     for t in targets:

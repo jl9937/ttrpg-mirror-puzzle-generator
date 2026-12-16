@@ -12,6 +12,11 @@ from mirrorgen.geometry import Diag, Dir, Pos
 
 DOOR_IDS = {"N": "north", "E": "east", "S": "south", "W": "west"}
 CORNER_FACING = {"NW": Diag.SE, "NE": Diag.SW, "SW": Diag.NE, "SE": Diag.NW}
+WALL_TRIES = 400  # placement tries per interior wall segment
+
+
+class RoomError(Exception):
+    """The template could not fit what the config asks for."""
 
 
 @dataclass
@@ -20,11 +25,13 @@ class Room:
     height: int
     terrain: list[list[Terrain]]  # terrain[y][x]
     entry: Pos
+    exit: str = ""  # id of the door the target opens; never the entry door
     doors: dict[str, set[Pos]] = field(default_factory=dict)
     fixed_mirrors: list[Mirror] = field(default_factory=list)  # reflective walls
     partition_x: int | None = None
     statue: Pos | None = None  # the target's cell, in the partition
     statue_face: Dir | None = None  # travel direction that lights it
+    interior_walls: list[tuple[Pos, ...]] = field(default_factory=list)
 
     def is_floor(self, p: Pos) -> bool:
         x, y = p
@@ -65,6 +72,7 @@ def build_room(config: GenConfig, rng: random.Random) -> Room:
         room.doors[DOOR_IDS[side]] = set(door_cells[side])
         for x, y in door_cells[side]:
             terrain[y][x] = Terrain.DOOR
+    room.exit = DOOR_IDS[rng.choice([s for s in r.doors if s != r.entry])]
 
     if r.template in ("octagon", "partition") and r.corner_cut:
         diagonal = _cut(room, r.corner_cut)
@@ -83,4 +91,54 @@ def build_room(config: GenConfig, rng: random.Random) -> Room:
         room.partition_x = x
         room.statue = (x, cy)
         room.statue_face = rng.choice([Dir.E, Dir.W])
+    for _ in range(r.interior_walls):
+        _add_wall(room, r.wall_length, rng)
     return room
+
+
+def _ring(cells) -> set[Pos]:
+    return {(x + dx, y + dy) for x, y in cells for dx in (-1, 0, 1) for dy in (-1, 0, 1)} - set(cells)
+
+
+def _add_wall(room: Room, length: tuple[int, int], rng: random.Random) -> None:
+    """Add one straight wall segment: a spur from the outer wall, or free-standing.
+
+    The segment keeps a one-square gap from every other wall, door, mirror and the
+    entry. A spur touches the outer wall only at its end. Each segment is a straight
+    line touching at most the outer wall, so it can never close a loop and seal off
+    part of the room."""
+    w, h = room.width, room.height
+    keep_clear = {room.entry} | {m.pos for m in room.fixed_mirrors}
+    if room.statue is not None:
+        keep_clear |= _ring([room.statue])
+    for _ in range(WALL_TRIES):
+        n = rng.randint(*length)
+        if rng.random() < 0.5:  # spur from a side
+            side = rng.choice("NESW")
+            if side in "NS":
+                x = rng.randint(2, w - 3)
+                ys = range(1, 1 + n) if side == "N" else range(h - 2, h - 2 - n, -1)
+                cells = [(x, y) for y in ys]
+                anchor = {(x + dx, 0 if side == "N" else h - 1) for dx in (-1, 0, 1)}
+            else:
+                y = rng.randint(2, h - 3)
+                xs = range(1, 1 + n) if side == "W" else range(w - 2, w - 2 - n, -1)
+                cells = [(x, y) for x in xs]
+                anchor = {(0 if side == "W" else w - 1, y + dy) for dy in (-1, 0, 1)}
+        else:
+            horizontal = rng.random() < 0.5
+            x0, y0 = rng.randint(2, w - 3), rng.randint(2, h - 3)
+            cells = [(x0 + i, y0) if horizontal else (x0, y0 + i) for i in range(n)]
+            anchor = set()
+        if not all(room.is_floor(p) and p not in keep_clear for p in cells):
+            continue
+        halo = _ring(cells)
+        if any(room.terrain[y][x] is not Terrain.WALL for x, y in anchor):
+            continue  # a spur must meet plain wall, not a door
+        if not all(room.is_floor(p) and p not in keep_clear for p in halo - anchor):
+            continue
+        for x, y in cells:
+            room.terrain[y][x] = Terrain.WALL
+        room.interior_walls.append(tuple(cells))
+        return
+    raise RoomError("no room for the interior walls")
