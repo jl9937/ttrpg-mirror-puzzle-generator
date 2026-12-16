@@ -7,7 +7,7 @@ from mirrorgen.beam import is_solved, trace
 from mirrorgen.board import Terrain, parse_ascii
 from mirrorgen.geometry import Diag, Dir, label_to_pos
 from mirrorgen.rules import Rules
-from mirrorgen.solver import GoalConfig, find_goal_configs
+from mirrorgen.solver import GoalConfig, find_goal_configs, search_goal_configs
 from tests.fixtures.hall import HALL_MAP, HALL_PDF_SOLUTION, HALL_PIECES
 
 c = label_to_pos
@@ -339,3 +339,15 @@ def test_hall_search_is_fast(hall):
 
 def test_node_limit_stops_the_search_without_error(hall):
     assert isinstance(find_goal_configs(hall, max_nodes=5), list)
+
+
+def test_goal_search_reports_that_it_finished(hall, hall_configs):
+    result = search_goal_configs(hall)
+    assert result.complete
+    assert result.configs == hall_configs
+
+
+def test_goal_search_reports_when_the_node_limit_cut_it_short(hall):
+    result = search_goal_configs(hall, max_nodes=5)
+    assert not result.complete
+    assert result.configs == find_goal_configs(hall, max_nodes=5)

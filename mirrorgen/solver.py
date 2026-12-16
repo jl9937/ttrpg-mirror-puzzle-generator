@@ -9,13 +9,13 @@ layout is re-traced with `is_solved` before it is accepted.
 
 from __future__ import annotations
 
-from collections import deque
 from dataclasses import dataclass, replace
 from itertools import combinations
 
 from mirrorgen.beam import _SPLIT, is_solved, reflect, trace
 from mirrorgen.board import Board, Mirror, Terrain
 from mirrorgen.geometry import Diag, Dir, Pos
+from mirrorgen.pushing import PushMap
 from mirrorgen.rules import Rules
 
 
@@ -28,84 +28,6 @@ class GoalConfig:
     placements: dict[str, tuple[Pos, Diag]]
     plates_held: frozenset[str]
     lower_bound_cost: int
-
-
-# --- single-mirror push distances -----------------------------------------------------
-
-
-class _PushMap:
-    """Push distances for one mirror at a time, ignoring every other mirror.
-
-    State = (mirror cell, which region of the floor the pusher is in). A region is
-    a connected component of the walkable cells minus the mirror's own cell.
-    """
-
-    def __init__(self, board: Board, allow_pull: bool):
-        self.board = board
-        self.allow_pull = allow_pull
-        self.walkable = {
-            (x, y) for y in range(board.height) for x in range(board.width) if board.is_walkable((x, y))
-        }
-        self._regions: dict[Pos, dict[Pos, int]] = {}
-        self._dist: dict[str, dict[Pos, int]] = {}
-
-    def _regions_without(self, m: Pos) -> dict[Pos, int]:
-        regions = self._regions.get(m)
-        if regions is None:
-            regions = {}
-            walkable = self.walkable
-            next_id = 0
-            for start in sorted(walkable):
-                if start == m or start in regions:
-                    continue
-                regions[start] = next_id
-                stack = [start]
-                while stack:
-                    x, y = stack.pop()
-                    for nb in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
-                        if nb != m and nb in walkable and nb not in regions:
-                            regions[nb] = next_id
-                            stack.append(nb)
-                next_id += 1
-            self._regions[m] = regions
-        return regions
-
-    def distances(self, mirror: Mirror) -> dict[Pos, int]:
-        """Fewest pushes from the mirror's start to each cell it can be pushed to."""
-        cached = self._dist.get(mirror.id)
-        if cached is not None:
-            return cached
-        board = self.board
-        if self.allow_pull:
-            # Pulling is not modelled: drop the bound (0 pushes anywhere a mirror may stand).
-            cells = [(x, y) for y in range(board.height) for x in range(board.width) if board.can_hold_mirror((x, y))]
-            if mirror.track is not None:
-                cells = [p for p in cells if p in mirror.track]
-            dist = {p: 0 for p in cells}
-            dist[mirror.pos] = 0
-        else:
-            dist = {mirror.pos: 0}
-            start_region = self._regions_without(mirror.pos).get(board.entry)
-            seen = {(mirror.pos, start_region)}
-            queue = deque([(mirror.pos, start_region, 0)])
-            while queue:
-                m, region, steps = queue.popleft()
-                regions = self._regions_without(m)
-                for d in Dir:
-                    stand = (m[0] - d.dx, m[1] - d.dy)
-                    dest = (m[0] + d.dx, m[1] + d.dy)
-                    if regions.get(stand) != region or not board.can_hold_mirror(dest):
-                        continue
-                    if mirror.track is not None and dest not in mirror.track:
-                        continue
-                    state = (dest, self._regions_without(dest).get(m))
-                    if state in seen:
-                        continue
-                    seen.add(state)
-                    dist.setdefault(dest, steps + 1)
-                    queue.append((dest, state[1], steps + 1))
-        self._dist[mirror.id] = dist
-        return dist
 
 
 def _rotation_steps(a: Diag, b: Diag) -> int:
@@ -263,9 +185,23 @@ def _assignments(slot_cells: list[Pos], mirrors: list[Mirror], feasible):
     yield from rec(0)
 
 
+@dataclass(frozen=True)
+class GoalSearch:
+    """What `search_goal_configs` found. `complete` is False when the node limit cut the
+    search short, so other layouts may exist."""
+
+    configs: list[GoalConfig]
+    complete: bool
+
+
 def find_goal_configs(board: Board, rules: Rules | None = None, *, max_nodes: int = 200_000) -> list[GoalConfig]:
     """All layouts (found within `max_nodes` search nodes) that solve the room,
     cheapest lower bound first."""
+    return search_goal_configs(board, rules, max_nodes=max_nodes).configs
+
+
+def search_goal_configs(board: Board, rules: Rules | None = None, *, max_nodes: int = 200_000) -> GoalSearch:
+    """Like `find_goal_configs`, but also says whether the search finished."""
     rules = rules or Rules()
     pool = sorted((m for m in board.mirrors.values() if m.kind in ("movable", "track")), key=lambda m: m.id)
     blocking = rules.allow_blocking_placements
@@ -277,16 +213,18 @@ def find_goal_configs(board: Board, rules: Rules | None = None, *, max_nodes: in
         subsets.extend(combinations(usable, size))
 
     budget = [max_nodes]
+    complete = True
     found: dict[tuple, GoalConfig] = {}
     for held_plates in subsets:
         held = frozenset(p.id for p in held_plates)
         applied = board.apply_plates(held)
         lifted = applied.without_mirrors(m.id for m in pool)
-        pushes = _PushMap(applied, rules.allow_pull)
+        pushes = PushMap(applied, rules.allow_pull)
         dists = {m.id: pushes.distances(m) for m in pool}
         reach = set().union(*(d.keys() for d in dists.values())) if pool else set()
         search = _Search(lifted, _cell_table(lifted), reach, len(pool), rules, blocking, budget)
         search.run()
+        complete = complete and not search.truncated
         for slots in search.layouts.values():
             for cfg in _configs_for_layout(board, rules, held, pool, dists, slots):
                 found.setdefault((tuple(sorted((k, v[0], v[1].value) for k, v in cfg.placements.items())), cfg.plates_held), cfg)
@@ -298,7 +236,7 @@ def find_goal_configs(board: Board, rules: Rules | None = None, *, max_nodes: in
             tuple((k, v[0][1], v[0][0], v[1].value) for k, v in sorted(cfg.placements.items())),
         )
 
-    return sorted(found.values(), key=sort_key)
+    return GoalSearch(sorted(found.values(), key=sort_key), complete)
 
 
 def _configs_for_layout(board, rules, held, pool, dists, slots: dict[Pos, Diag]) -> list[GoalConfig]:
