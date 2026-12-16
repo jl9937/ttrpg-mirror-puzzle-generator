@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.hypothesis/
+*.egg-info/
+build/
+dist/
+
+# Generated puzzles
+out/
+
+# macOS
+.DS_Store
+
+# Source material, not ours to redistribute
+Hall of Mirrors.pdf
