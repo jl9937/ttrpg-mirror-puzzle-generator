@@ -9,7 +9,7 @@ from typing import Any
 
 from mirrorgen.rules import Rules
 
-TEMPLATES = ("rectangle", "octagon", "partition")
+TEMPLATES = ("rectangle", "octagon", "partition", "l_shape", "cross", "notched", "two_rooms")
 SIDES = ("N", "E", "S", "W")
 EXIT_DOORS = ("locked", "open", "either")
 FILTER_COLOURS = ("red", "blue", "gold")  # never the beam's own green
@@ -22,7 +22,7 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True)
 class RoomConfig:
-    template: str = "octagon"
+    template: str | tuple[str, ...] = "octagon"  # one shape, or a list to pick from per puzzle
     width: int = 23
     height: int = 15
     corner_cut: int = 3
@@ -111,11 +111,15 @@ def load_config(path: Path | str) -> GenConfig:
 
 def validate(c: GenConfig) -> None:
     r, p, d, rules = c.room, c.pieces, c.difficulty, c.rules
-    if r.template not in TEMPLATES:
-        raise ConfigError(f"[room] template must be one of {', '.join(TEMPLATES)}, not {r.template!r}")
+    shapes = (r.template,) if isinstance(r.template, str) else r.template
+    if not shapes:
+        raise ConfigError(f"[room] template list is empty: name one or more of {', '.join(TEMPLATES)}")
+    for shape in shapes:
+        if shape not in TEMPLATES:
+            raise ConfigError(f"[room] template must be one of {', '.join(TEMPLATES)}, not {shape!r}")
     if not (9 <= r.width <= 60 and 9 <= r.height <= 40):
         raise ConfigError("[room] width must be 9–60 and height 9–40")
-    if r.template == "partition" and r.height < 13:
+    if "partition" in shapes and r.height < 13:
         raise ConfigError("[room] the partition template needs height >= 13")
     if not 0 <= r.corner_cut <= min(r.width, r.height) // 3:
         raise ConfigError(f"[room] corner_cut must be between 0 and {min(r.width, r.height) // 3}")

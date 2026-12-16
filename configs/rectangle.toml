@@ -4,7 +4,7 @@ seed = 42
 count = 5
 
 [room]
-template = "rectangle"      # rectangle | octagon | partition
+template = "rectangle"      # rectangle | octagon | partition | l_shape | cross | notched | two_rooms, or a list to mix
 width = 23
 height = 15
 corner_cut = 3

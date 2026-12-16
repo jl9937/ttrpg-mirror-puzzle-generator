@@ -304,7 +304,7 @@ removed from the board, with static pieces kept.
 
 ### 6.4 Generator
 Rejection sampling: cheap, simple and easy to test.
-1. Build a room from a template (`rectangle`, `octagon`, `partition`) with doors and a party entry, then add `interior_walls` straight wall segments (spurs from the outer wall, or free-standing). Each segment keeps a one-square gap from every other wall except where a spur meets the outer wall, so no part of the room is ever sealed off.
+1. Build a room from a template (`rectangle`, `octagon`, `partition`, `l_shape`, `cross`, `notched`, `two_rooms`; a list picks one per puzzle) with doors and a party entry. Doors sit as near the middle of their side as the shape allows. A shape is retried until its floor is one connected area covering at least half the room. Then add `interior_walls` straight wall segments (spurs from the outer wall, or free-standing). Each segment keeps a one-square gap from every other wall except where a spur meets the outer wall, so no part of the room is ever sealed off.
 2. Place the emitter(s) on walls, firing inward. Place target(s) with a required face, on a wall or on a statue mid-room.
 3. Scatter obstacles by count: pillars, pits, glass, reflective walls, static mirrors, splitters, filters, plates. Use a seeded `random.Random(seed)` and nothing else random.
 4. Run `find_goal_configs` with all movable mirrors available. Reject if there is no solution, or if the best solution uses fewer than `min_mirrors_in_solution`.

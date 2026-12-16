@@ -21,6 +21,7 @@ class RoomError(Exception):
 
 @dataclass
 class Room:
+    template: str
     width: int
     height: int
     terrain: list[list[Terrain]]  # terrain[y][x]
@@ -55,43 +56,160 @@ def _cut(room: Room, cut: int) -> list[tuple[Pos, str]]:
     return diagonal
 
 
+SHAPE_TRIES = 40
+
+
+def _base(w: int, h: int) -> list[list[Terrain]]:
+    return [[Terrain.WALL if x in (0, w - 1) or y in (0, h - 1) else Terrain.FLOOR for x in range(w)] for y in range(h)]
+
+
+def _fill(room: Room, x0: int, y0: int, x1: int, y1: int) -> None:
+    """Wall in the cells x0..x1, y0..y1 (inclusive, clipped to the inside of the room)."""
+    for y in range(max(y0, 1), min(y1, room.height - 2) + 1):
+        for x in range(max(x0, 1), min(x1, room.width - 2) + 1):
+            room.terrain[y][x] = Terrain.WALL
+
+
+def _corner_block(room: Room, corner: str, cw: int, ch: int) -> None:
+    w, h = room.width, room.height
+    xs = (1, cw) if "W" in corner else (w - 1 - cw, w - 2)
+    ys = (1, ch) if "N" in corner else (h - 1 - ch, h - 2)
+    _fill(room, xs[0], ys[0], xs[1], ys[1])
+
+
+def _l_shape(room: Room, rng: random.Random) -> None:
+    w, h = room.width, room.height
+    _corner_block(room, rng.choice(["NW", "NE", "SW", "SE"]), rng.randint(w // 3, w // 2), rng.randint(h // 3, h // 2))
+
+
+def _cross(room: Room, rng: random.Random) -> None:
+    w, h = room.width, room.height
+    for corner in ("NW", "NE", "SW", "SE"):  # each arm a little different
+        _corner_block(room, corner, rng.randint(max(2, w // 5), w // 3), rng.randint(max(2, h // 5), h // 3))
+
+
+def _notched(room: Room, rng: random.Random) -> None:
+    w, h = room.width, room.height
+    for _ in range(rng.randint(2, 4)):
+        side = rng.choice("NESW")
+        along = w if side in "NS" else h
+        length = rng.randint(3, min(7, along - 6))
+        depth = rng.randint(2, min(4, (h if side in "NS" else w) // 4))
+        a = rng.randint(2, along - 3 - length)
+        if side == "N":
+            _fill(room, a, 1, a + length - 1, depth)
+        elif side == "S":
+            _fill(room, a, h - 1 - depth, a + length - 1, h - 2)
+        elif side == "W":
+            _fill(room, 1, a, depth, a + length - 1)
+        else:
+            _fill(room, w - 1 - depth, a, w - 2, a + length - 1)
+
+
+def _two_rooms(room: Room, rng: random.Random) -> None:
+    """A wall right across the room (across its long side), with one or two gaps."""
+    w, h = room.width, room.height
+    vertical = w >= h
+    span = h - 2 if vertical else w - 2  # cells along the dividing wall
+    at = rng.randint(w // 3, 2 * w // 3 - 1) if vertical else rng.randint(h // 3, 2 * h // 3 - 1)
+    gaps: set[int] = set()
+    for _ in range(rng.randint(1, 2)):
+        size = rng.randint(2, 3)
+        start = rng.randint(2, span - 1 - size)
+        gaps |= set(range(start, start + size))
+    for i in range(1, span + 1):
+        if i not in gaps:
+            if vertical:
+                room.terrain[i][at] = Terrain.WALL
+            else:
+                room.terrain[at][i] = Terrain.WALL
+
+
+def _partition(room: Room, rng: random.Random) -> None:
+    w, h = room.width, room.height
+    x = rng.randint(w // 3, 2 * w // 3 - 1)
+    for y in range(4, h - 4):
+        room.terrain[y][x] = Terrain.WALL
+    side = rng.choice([1, -1])  # which side the reflective ends stand on
+    top, bottom = (Diag.SE, Diag.NE) if side == 1 else (Diag.SW, Diag.NW)
+    room.fixed_mirrors.append(Mirror("", (x + side, 3), top, "reflective_wall"))
+    room.fixed_mirrors.append(Mirror("", (x + side, h - 4), bottom, "reflective_wall"))
+    room.partition_x = x
+    room.statue = (x, h // 2)
+    room.statue_face = rng.choice([Dir.E, Dir.W])
+
+
+SHAPERS = {"l_shape": _l_shape, "cross": _cross, "notched": _notched, "two_rooms": _two_rooms}
+
+
+def _connected(room: Room) -> bool:
+    floor = {(x, y) for y in range(room.height) for x in range(room.width) if room.terrain[y][x] is Terrain.FLOOR}
+    if not floor:
+        return False
+    start = min(floor)
+    seen, todo = {start}, [start]
+    while todo:
+        x, y = todo.pop()
+        for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if q in floor and q not in seen:
+                seen.add(q)
+                todo.append(q)
+    return seen == floor
+
+
+def _door_spot(room: Room, side: str) -> tuple[list[Pos], Pos]:
+    """Two door cells on this side of the room, as near the middle as the shape allows,
+    and the floor cell inside the first one."""
+    w, h = room.width, room.height
+    if side in "NS":
+        y, iy = (0, 1) if side == "N" else (h - 1, h - 2)
+        spots = [([(x, y), (x + 1, y)], (x, iy)) for x in range(1, w - 2)]
+        middle = w // 2 - 1
+    else:
+        x, ix = (0, 1) if side == "W" else (w - 1, w - 2)
+        spots = [([(x, y), (x, y + 1)], (ix, y)) for y in range(1, h - 2)]
+        middle = h // 2 - 1
+    def ok(spot):
+        cells, inner = spot
+        step = (1, 0) if side in "NS" else (0, 1)
+        second = (inner[0] + step[0], inner[1] + step[1])
+        return room.is_floor(inner) and room.is_floor(second)
+    good = [sp for sp in spots if ok(sp)]
+    if not good:
+        raise RoomError(f"no place for the {DOOR_IDS[side]} door")
+    return min(good, key=lambda sp: (abs((sp[0][0][0] if side in "NS" else sp[0][0][1]) - middle), sp[0][0]))
+
+
 def build_room(config: GenConfig, rng: random.Random) -> Room:
     r = config.room
     w, h = r.width, r.height
-    terrain = [[Terrain.WALL if x in (0, w - 1) or y in (0, h - 1) else Terrain.FLOOR for x in range(w)] for y in range(h)]
-    cx, cy = w // 2, h // 2
-    door_cells = {
-        "N": [(cx - 1, 0), (cx, 0)],
-        "S": [(cx - 1, h - 1), (cx, h - 1)],
-        "W": [(0, cy - 1), (0, cy)],
-        "E": [(w - 1, cy - 1), (w - 1, cy)],
-    }
-    inside = {"N": (cx - 1, 1), "S": (cx - 1, h - 2), "W": (1, cy - 1), "E": (w - 2, cy - 1)}
-    room = Room(w, h, terrain, inside[r.entry])
+    template = r.template if isinstance(r.template, str) else rng.choice(r.template)
+    for _ in range(SHAPE_TRIES):
+        room = Room(template, w, h, _base(w, h), (0, 0))
+        if template in ("octagon", "partition") and r.corner_cut:
+            diagonal = _cut(room, r.corner_cut)
+            if config.rules.diagonal_walls_reflect:
+                for pos, corner in sorted(diagonal, key=lambda pc: (pc[0][1], pc[0][0])):
+                    room.fixed_mirrors.append(Mirror("", pos, CORNER_FACING[corner], "reflective_wall"))
+        if template == "partition":
+            _partition(room, rng)
+        elif template in SHAPERS:
+            SHAPERS[template](room, rng)
+        floor = sum(row.count(Terrain.FLOOR) for row in room.terrain)
+        if _connected(room) and floor >= 0.5 * (w - 2) * (h - 2):
+            break
+    else:
+        raise RoomError(f"could not make a {template} room that holds together")
+
     for side in r.doors:
-        room.doors[DOOR_IDS[side]] = set(door_cells[side])
-        for x, y in door_cells[side]:
-            terrain[y][x] = Terrain.DOOR
+        cells, inner = _door_spot(room, side)
+        room.doors[DOOR_IDS[side]] = set(cells)
+        for x, y in cells:
+            room.terrain[y][x] = Terrain.DOOR
+        if side == r.entry:
+            room.entry = inner
     if r.exit_door == "locked" or (r.exit_door == "either" and rng.random() < 0.5):
         room.exit = DOOR_IDS[rng.choice([s for s in r.doors if s != r.entry])]
-
-    if r.template in ("octagon", "partition") and r.corner_cut:
-        diagonal = _cut(room, r.corner_cut)
-        if config.rules.diagonal_walls_reflect:
-            for pos, corner in sorted(diagonal, key=lambda pc: (pc[0][1], pc[0][0])):
-                room.fixed_mirrors.append(Mirror("", pos, CORNER_FACING[corner], "reflective_wall"))
-
-    if r.template == "partition":
-        x = rng.randint(w // 3, 2 * w // 3 - 1)
-        for y in range(4, h - 4):
-            terrain[y][x] = Terrain.WALL
-        side = rng.choice([1, -1])  # which side the reflective ends stand on
-        top, bottom = (Diag.SE, Diag.NE) if side == 1 else (Diag.SW, Diag.NW)
-        room.fixed_mirrors.append(Mirror("", (x + side, 3), top, "reflective_wall"))
-        room.fixed_mirrors.append(Mirror("", (x + side, h - 4), bottom, "reflective_wall"))
-        room.partition_x = x
-        room.statue = (x, cy)
-        room.statue_face = rng.choice([Dir.E, Dir.W])
     for _ in range(r.interior_walls):
         _add_wall(room, r.wall_length, rng)
     return room

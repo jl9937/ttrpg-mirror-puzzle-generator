@@ -144,7 +144,7 @@ def _ring(cells):
     return {(x + dx, y + dy) for x, y in cells for dx in (-1, 0, 1) for dy in (-1, 0, 1)} - set(cells)
 
 
-@pytest.mark.parametrize("template", ["rectangle", "octagon", "partition"])
+@pytest.mark.parametrize("template", ["rectangle", "octagon", "partition", "l_shape", "cross", "notched", "two_rooms"])
 @pytest.mark.parametrize("seed", range(8))
 def test_interior_walls(template, seed):
     config = cfg(room={"template": template, "interior_walls": 3, "wall_length": [3, 6]})
@@ -240,12 +240,18 @@ def check_invariants(p, config: GenConfig):
         h, w = len(terrain), len(terrain[0])
         solid = {(x, y) for y in range(h) for x in range(w) if terrain[y][x] is Terrain.WALL} | set(extra)
         return sum(1 for x, y in solid if 0 < x < w - 1 and 0 < y < h - 1)
-    bare = build_room(replace(config, room=replace(config.room, interior_walls=0)), random.Random(0))
     on_walls = [c.pos for c in board.crystals] + [e.pos for e in board.emitters]
-    assert inner_solid(board.terrain, on_walls) >= inner_solid(bare.terrain) + config.room.interior_walls * config.room.wall_length[0]
+    added = config.room.interior_walls * config.room.wall_length[0]
+    if config.room.template in ("rectangle", "octagon", "partition"):  # shapes that come out the same every time
+        bare = build_room(replace(config, room=replace(config.room, interior_walls=0)), random.Random(0))
+        assert inner_solid(board.terrain, on_walls) >= inner_solid(bare.terrain) + added
+    else:  # a random shape: the strict check is test_interior_walls
+        assert inner_solid(board.terrain, on_walls) >= added
 
 
-@pytest.mark.parametrize("template, exit_door", [("octagon", "locked"), ("rectangle", "open"), ("partition", "either")])
+@pytest.mark.parametrize("template, exit_door", [("octagon", "locked"), ("rectangle", "open"), ("partition", "either"),
+                                                  ("l_shape", "either"), ("cross", "locked"), ("notched", "open"),
+                                                  ("two_rooms", "either")])
 def test_generated_puzzles_keep_every_invariant(template, exit_door):
     config = replace(FAST, room=replace(FAST.room, template=template, exit_door=exit_door))
     for seed in (1, 2):

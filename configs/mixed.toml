@@ -1,0 +1,45 @@
+# A different room shape for each puzzle, picked from the seed.
+name = "mixed"
+seed = 42
+count = 5
+
+[room]
+template = ["rectangle", "octagon", "partition", "l_shape", "cross", "notched", "two_rooms"]
+width = 23
+height = 15
+corner_cut = 3
+doors = ["N", "S"]
+entry = "N"
+exit_door = "either"       # locked (the target opens it) | open | either
+interior_walls = 2        # straight wall segments inside the room
+wall_length = [3, 6]      # shortest and longest segment
+
+[pieces]
+emitters = 1
+targets = 1
+movable_mirrors = 4
+track_mirrors = 0
+static_mirrors = 0
+reflective_walls = 0
+splitters = 0
+filters = 0
+plates = 0
+pillars = 6
+pits = 0
+glass = 0
+trap_crystals = 4
+enemies = 0
+
+[rules]
+allow_pull = false
+mirrors_press_plates = false
+beam_crossing = "allowed"        # allowed | forbidden
+diagonal_walls_reflect = false
+max_players_on_plates = 1
+
+[difficulty]
+min_actions = 6
+max_actions = 20
+min_mirrors_in_solution = 3
+keep_in_place = 1
+max_attempts = 500
