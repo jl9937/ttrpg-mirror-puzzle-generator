@@ -1,0 +1,118 @@
+"""GM notes in Markdown: rules, setup, the move list in a safe order, and warnings."""
+
+from __future__ import annotations
+
+from mirrorgen.geometry import Dir, pos_to_label
+from mirrorgen.puzzle import Puzzle
+
+L = pos_to_label
+PUSHES_PER_ROUND = 3  # 30 ft speed at half speed while pushing = 3 squares
+WALL_NAME = {Dir.E: "west", Dir.W: "east", Dir.S: "north", Dir.N: "south"}  # emitter fires away from its wall
+TURN = {"cw": "clockwise", "ccw": "anticlockwise"}
+WORD = {Dir.N: "north", Dir.E: "east", Dir.S: "south", Dir.W: "west"}
+
+
+def _runs(plan):
+    """Group consecutive identical actions on one mirror: (first action, count)."""
+    out = []
+    for a in plan:
+        if out and out[-1][0].mirror_id == a.mirror_id and out[-1][0].kind == a.kind and out[-1][0].dir_or_turn == a.dir_or_turn:
+            out[-1][1] += 1
+        else:
+            out.append([a, 1])
+    return out
+
+
+def _move_line(a, n: int) -> str:
+    times = f" ×{n}" if n > 1 else ""
+    if a.kind == "rotate":
+        return f"Mirror {a.mirror_id}: rotate {TURN[a.dir_or_turn]}{times} (stand on {L(a.pusher_from)})"
+    return f"Mirror {a.mirror_id}: {a.kind} {WORD[a.dir_or_turn]}{times} (start from {L(a.pusher_from)})"
+
+
+def _beam_ranges(beam) -> str:
+    parts = [f"{L(s.start)}–{L(s.end)}" for s in beam.segments]
+    ends = ", ".join(f"{why} at {L(pos)}" for pos, why in beam.ends)
+    return f"{' → '.join(parts) or 'nowhere'}; it stops at the {ends}"
+
+
+def gm_notes(p: Puzzle) -> str:
+    b = p.board
+    report = p.safety()
+    final = p.final_board()
+    rounds = -(-p.pushes // PUSHES_PER_ROUND)
+    rotations = p.cost - p.pushes
+    targets = [c for c in b.crystals if c.role == "target"]
+    traps = [c for c in b.crystals if c.role == "trap"]
+    movable = sorted((m for m in b.mirrors.values() if m.kind in ("movable", "track")), key=lambda m: m.id)
+    fixed = sorted((m for m in b.mirrors.values() if m.kind in ("static", "reflective_wall")), key=lambda m: m.id)
+
+    title = p.name + (f" (seed {p.seed})" if p.seed is not None else "")
+    lines = [f"# {title}", ""]
+
+    walls = sorted({WALL_NAME[e.dir] for e in b.emitters})
+    lines += ["## Read-aloud", "",
+              f"> This large, echoing room is lit by a beam of acidic green fire that blazes from the eye of a "
+              f"horrific statue on the {' and '.join(walls)} wall. {len(movable)} triangular pillars stand about the "
+              f"room, each with a mirror on one face. Somewhere a pale crystal glitters.", ""]
+
+    lines += ["## Rules", "",
+              "- The beam is always on. A creature that moves through the beam, or starts its turn in it, takes 2d10 acid damage.",
+              "- If the beam hits a trap crystal, it explodes: creatures within 20 feet make a DC 14 Constitution saving throw, taking 3d10 acid damage on a failure.",
+              "- Lighting the target crystal opens the door the party is heading for.",
+              "- Each mirror pillar weighs 300 lb and is pushed, never carried: one square per push, and it can be turned a quarter turn at a time from a neighbouring square.",
+              f"- In combat a creature pushing a pillar moves at half speed, and moving it is a free action. At 30 ft that is {PUSHES_PER_ROUND} pushes per round."]
+    if b.plates:
+        lines.append("- A pressure plate works only while a creature stands on it.")
+    lines.append("")
+
+    lines += ["## Setup", "",
+              f"- The party enters at {L(b.entry)}."]
+    for e in b.emitters:
+        lines.append(f"- The beam fires {WORD[e.dir]} from the statue at {L(e.pos)}" + (f" ({e.colour})." if e.colour != "green" else "."))
+    for t in targets:
+        sides = " or ".join(sorted(WORD[d.reverse] for d in t.faces))
+        colour = f", needs a {t.colour} beam" if t.colour else ""
+        lines.append(f"- Target crystal at {L(t.pos)}, lit only by a beam arriving from the {sides} side{colour}.")
+    if traps:
+        target_cells = {t.pos for t in targets}
+        names = [L(t.pos) + (" (back of the target)" if t.pos in target_cells else "") for t in traps]
+        lines.append(f"- Trap crystals at {', '.join(names)}.")
+    for m in fixed:
+        lines.append(f"- Fixed mirror {m.id} at {L(m.pos)}, facing {m.facing.name}" + (" (part of the wall)." if m.kind == "reflective_wall" else "."))
+    for pl in b.plates:
+        lines.append(f"- Pressure plate at {L(pl.pos)}.")
+    for en in b.enemies:
+        lines.append(f"- Enemy {en.id}{' (' + en.kind + ')' if en.kind else ''} starts at {L(en.pos)}.")
+    lines += ["", "| Mirror | Starts at | Facing | Ends at | Facing |", "|---|---|---|---|---|"]
+    for m in movable:
+        f = final.mirrors[m.id]
+        lines.append(f"| {m.id} | {L(m.pos)} | {m.facing.name} | {L(f.pos)} | {f.facing.name} |")
+    lines += ["", "Facing is the direction the mirror face looks; the beam turns 90° off the face and is blocked by the back.", ""]
+
+    lines += ["## At the start", "", f"The beam runs {_beam_ranges(report.start)}.", ""]
+
+    proof = "the proven cheapest" if p.proven_cheapest else "the best found (a cheaper one may exist)"
+    lines += ["## Solution", "",
+              f"Cheapest solution: {p.cost} actions ({p.pushes} pushes, {rotations} rotations), {proof}. "
+              f"About {rounds} round{'s' if rounds != 1 else ''} of pushing for one PC in combat.", ""]
+    if p.plates_held:
+        lines += [f"One PC must stand on the plate at {', '.join(L(pl.pos) for pl in b.plates if pl.id in p.plates_held)} for the solution to work.", ""]
+    runs = _runs(p.plan)
+    lines += ["### Moves, in a safe order", ""]
+    lines += [f"{i}. {_move_line(a, n)}" for i, (a, n) in enumerate(runs, 1)]
+    lines += ["", f"Afterwards the beam runs {_beam_ranges(report.final)}.", ""]
+    move_of = [i for i, (_, n) in enumerate(runs, 1) for _ in range(n)]  # action index -> move number
+    warnings = []
+    for st in report.steps:
+        if st.traps:
+            warnings.append(f"Move {move_of[st.step - 1]}: the beam hits the trap at {', '.join(L(c) for c in st.trap_cells)}. No safer order exists.")
+    burned = sorted({(move_of[st.step - 1], L(st.pusher)) for st in report.steps if st.pusher_in_beam})
+    for move, cell in burned:
+        warnings.append(f"Move {move}: whoever pushes ends up in the beam at {cell} (2d10 acid).")
+    warnings += [w for w in report.warnings if not w.startswith("Step ")]  # pressure plates
+    if warnings:
+        lines += ["### Warnings", ""] + [f"- {w}" for w in warnings] + [""]
+    if report.dangers:
+        lines += ["### If the players get the order wrong", ""] + [f"- {d}" for d in report.dangers] + [""]
+    return "\n".join(lines)
