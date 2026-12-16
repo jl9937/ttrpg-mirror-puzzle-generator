@@ -58,6 +58,10 @@ class DifficultyConfig:
     min_mirrors_in_solution: int = 3
     keep_in_place: int = 1
     max_attempts: int = 500
+    party_size: int = 4  # PCs, for the combat rounds estimate
+    speed: int = 6  # squares a PC moves a turn (30 ft)
+    min_rounds: int = 1  # rounds for the party to carry out the cheapest plan
+    max_rounds: int = 99
 
 
 @dataclass(frozen=True)
@@ -180,3 +184,11 @@ def validate(c: GenConfig) -> None:
         raise ConfigError("[difficulty] keep_in_place must be less than min_mirrors_in_solution, or the start is already solved")
     if d.max_attempts < 1:
         raise ConfigError("[difficulty] max_attempts must be at least 1")
+    if not 1 <= d.party_size <= 8:
+        raise ConfigError("[difficulty] party_size must be 1–8")
+    if p.plates >= d.party_size:
+        raise ConfigError(f"[difficulty] party_size ({d.party_size}) must be more than [pieces] plates ({p.plates}): someone has to move the mirrors")
+    if not 2 <= d.speed <= 12:
+        raise ConfigError("[difficulty] speed must be 2–12 squares (30 ft = 6)")
+    if not 1 <= d.min_rounds <= d.max_rounds:
+        raise ConfigError(f"[difficulty] min_rounds ({d.min_rounds}) must be at least 1 and no more than max_rounds ({d.max_rounds})")

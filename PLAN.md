@@ -112,7 +112,10 @@ The starting layout must **not** meet the win condition, must not trigger any tr
 - Static mirrors and reflective walls cannot be pushed or rotated by hand.
 - A pusher holding a plate is a *second* player: that plate cell counts as occupied while the plate is held.
 - **Cost** of a plan = pushes + rotations. Walking is free, but report it.
-- **Combat pacing (GM notes only)**: while pushing, a creature moves at half speed. For speed 30 ft that is 3 pushes per round. Estimated rounds for one player = `ceil(pushes / 3)`. The PDF's rule that moving a mirror is a free action during combat goes in the GM notes text.
+- **Combat pacing** (ruled by the user, 2026-12-16): on its turn a PC gets **one** free mirror interaction: either move with one mirror, or turn one mirror to **any** facing (a 180° turn costs the same as 90°). Walking and pushing share the turn's movement: at 30 ft (6 squares), walking costs 1 square and each push costs 2, so walking to the mirror and around it to push from another side uses up pushes. A PC holding a pressure plate does nothing else.
+  - **Rounds estimate** (`rounds.py`): the party (default 4 PCs, all starting on the entry square) carries out the cheapest plan. PCs take different mirrors and work at the same time; a PC who finishes a mirror walks to the next unclaimed one. Rounds = the most turns any PC needs. It assumes the party knows the answer, and it ignores waiting for the safe order, so treat it as a floor.
+  - **Benchmark**: a combat puzzle should take a party of 4 who know the answer about **3–5 rounds** (`min_rounds`, `max_rounds`, `party_size` in `[difficulty]`). It is a benchmark, not a rule of the game.
+  - The solver still finds the plan with the fewest pushes and quarter turns; the rounds estimate measures that plan.
 
 ---
 
@@ -333,7 +336,7 @@ For each puzzle, `out/<name>-<seed>/` holds:
   - Emitter: eye with an arrow. Target: ★ with a tick on its accepting side. Trap: ◇. Plate: small square. Enemies: E1, E2…
   - Beam: thick line. Colours use dash patterns plus a legend, because the drawing is black and white.
   - The solution map also shows each moved mirror's starting cell as a dashed ghost, with an arrow to its new cell.
-- `gm_notes.md`: the read-aloud text (template), the rules (damage, trap blast, pushes at half speed), the move list in labels (*"Mirror C: push E from C7 (1), then N from E8 ×4; rotate twice to face SE"*), the safe order, warnings about dangerous orders, squares the beam covers at the start, estimated combat rounds, and enemy start squares.
+- `gm_notes.md`: the read-aloud text (template), the rules (damage, trap blast, pushes at half speed), the move list in labels (*"Mirror C: push E from C7 (1), then N from E8 ×4; rotate twice to face SE"*), the safe order, warnings about dangerous orders, squares the beam covers at the start, estimated combat rounds for the party, and enemy start squares.
 
 Config (`configs/default.toml`):
 ```toml
@@ -376,8 +379,12 @@ diagonal_walls_reflect = false
 max_players_on_plates = 1
 
 [difficulty]
-min_actions = 6
-max_actions = 20
+min_actions = 4
+max_actions = 30
+party_size = 4            # PCs, for the combat rounds estimate
+speed = 6                 # squares a turn (30 ft)
+min_rounds = 3            # combat rounds for the party to carry out the solution
+max_rounds = 5
 min_mirrors_in_solution = 3
 keep_in_place = 1
 max_attempts = 500

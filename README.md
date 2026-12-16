@@ -88,7 +88,19 @@ whole batch on one page. Other room shapes: `configs/partition.toml`
 (a middle wall with a statue, like the original Hall of Mirrors) and
 `configs/rectangle.toml`. `configs/mixed.toml` picks a different shape for each puzzle (`template` can be a list). `configs/features.toml`, `configs/two-beams.toml` and `configs/splitter.toml` show the extra elements. Change the settings in a copy of a config file:
 room size, interior walls, number of mirrors, pillars, pits, glass and trap crystals, and the
-difficulty range (cheapest solution between `min_actions` and `max_actions`).
+difficulty range.
+
+### Difficulty in combat rounds
+
+In combat, each PC gets one free action a turn to move with a mirror or to turn
+one to any facing. Walking and pushing share their movement, and pushing costs
+double, so at 30 ft a PC next to a mirror can push it 3 squares. The generator
+estimates how many rounds a party (`party_size`, default 4) needs to carry out
+the cheapest solution. The estimate starts everyone at the entry and has them
+work on different mirrors at once. It keeps puzzles between `min_rounds` and
+`max_rounds` (default 3–5). Working out the answer and fighting take longer, so
+treat the estimate as a floor. `min_actions` and `max_actions` still bound the
+total pushes and quarter turns.
 
 ## Development
 

@@ -26,6 +26,8 @@ class Puzzle:
     rules: Rules = field(default_factory=Rules)
     seed: int | None = None
     proven_cheapest: bool = True
+    party_size: int = 4  # for the combat rounds estimate
+    speed: int = 6  # squares a turn
 
     @property
     def cost(self) -> int:
@@ -42,6 +44,12 @@ class Puzzle:
     def final_board(self) -> Board:
         """The solved room (held plates applied). Raises PlanError if the plan is illegal."""
         return check_plan(self.board, list(self.plan), self.goal, self.rules)
+
+    def rounds(self, party_size: int | None = None, speed: int | None = None):
+        """Combat rounds for the party to carry out the plan (see rounds.py)."""
+        from mirrorgen.rounds import combat_rounds
+
+        return combat_rounds(self.board, list(self.plan), party_size or self.party_size, speed or self.speed, self.plates_held)
 
     def safety(self) -> SafetyReport:
         return safest_order(self.board, list(self.plan), self.rules, self.plates_held)

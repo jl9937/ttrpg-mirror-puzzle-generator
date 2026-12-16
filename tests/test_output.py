@@ -169,9 +169,8 @@ def test_gm_notes_list_every_move_with_labels(hall_puzzle):
 
 def test_gm_notes_warn_and_estimate_rounds(hall_puzzle):
     notes = gm_notes(hall_puzzle)
-    pushes = sum(a.kind != "rotate" for a in hall_puzzle.plan)
-    rounds = -(-pushes // 3)
-    assert f"{rounds} round" in notes
+    rounds = hall_puzzle.rounds().rounds  # combat pacing as ruled in PLAN.md section 2
+    assert f"need about {rounds} round" in notes
     assert "C3" in notes  # the danger of moving B first
     assert "S4" in notes  # the pusher stands in the beam after pushing B
 

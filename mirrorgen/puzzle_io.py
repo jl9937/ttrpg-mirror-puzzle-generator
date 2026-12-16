@@ -101,6 +101,9 @@ def to_json(p: Puzzle) -> str:
         "seed": p.seed,
         "proven_cheapest": p.proven_cheapest,
         "cost": p.cost,
+        "party_size": p.party_size,
+        "speed": p.speed,
+        "rounds": p.rounds().rounds,  # informational: recomputed from the plan when needed
         "rules": asdict(p.rules),
         "board": board_to_dict(p.board),
         "goal": goal,
@@ -129,4 +132,6 @@ def from_json(text: str) -> Puzzle:
         rules=Rules(**d["rules"]),
         seed=d["seed"],
         proven_cheapest=d["proven_cheapest"],
+        party_size=d.get("party_size", 4),
+        speed=d.get("speed", 6),
     )

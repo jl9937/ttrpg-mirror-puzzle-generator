@@ -38,8 +38,12 @@ diagonal_walls_reflect = false
 max_players_on_plates = 1
 
 [difficulty]
-min_actions = 6
-max_actions = 20
+min_actions = 4             # fewest pushes + quarter turns
+max_actions = 30
 min_mirrors_in_solution = 2
 keep_in_place = 1
 max_attempts = 500
+party_size = 4              # PCs, for the combat rounds estimate
+speed = 6                   # squares a PC moves a turn (30 ft)
+min_rounds = 3              # rounds for the party to carry out the solution in combat
+max_rounds = 5              # (a benchmark: they also have to work it out and fight)

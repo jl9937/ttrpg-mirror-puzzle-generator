@@ -213,6 +213,8 @@ def check_invariants(p, config: GenConfig):
     # cost in range, proven cheapest
     d = config.difficulty
     assert d.min_actions <= p.cost <= d.max_actions
+    assert p.party_size == d.party_size and p.speed == d.speed
+    assert d.min_rounds <= p.rounds().rounds <= d.max_rounds
     assert p.proven_cheapest
     # the requested pieces are there
     movable = [m for m in board.mirrors.values() if m.kind == "movable"]

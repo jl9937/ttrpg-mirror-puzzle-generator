@@ -581,6 +581,12 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         raise _Reject("too easy")
     if puzzle.cost > d.max_actions:
         raise _Reject("too hard")
+    puzzle = replace(puzzle, party_size=d.party_size, speed=d.speed)
+    rounds = puzzle.rounds().rounds
+    if rounds < d.min_rounds:
+        raise _Reject("too few combat rounds")
+    if rounds > d.max_rounds:
+        raise _Reject("too many combat rounds")
     final = puzzle.final_board()
     end = trace(final)
     on_beam = [m for m in final.mirrors.values() if m.kind in ("movable", "track") and m.pos in end.cells]

@@ -50,7 +50,7 @@ pre {{ white-space: pre-wrap; background: #f6f6f6; padding: 1rem; font-size: .85
 
 _SECTION = """<section id="{folder}">
 <h2>{title}</h2>
-<p class="meta">Cheapest solution: {cost} actions ({pushes} pushes){proof}.</p>
+<p class="meta">Cheapest solution: {cost} actions ({pushes} pushes){proof}; about {rounds} rounds for {party} PCs in combat.</p>
 <div class="maps">
 <figure><figcaption>Start</figcaption><img src="{folder}/initial.svg" alt="Starting layout of {folder}"></figure>
 <figure><figcaption>Solution</figcaption><img src="{folder}/solution.svg" alt="Solved layout of {folder}"></figure>
@@ -71,7 +71,8 @@ def write_index(out_dir: Path | str) -> Path:
         notes = (folder / "gm_notes.md").read_text() if (folder / "gm_notes.md").exists() else ""
         sections.append(_SECTION.format(
             folder=html.escape(folder.name), title=html.escape(title), cost=data["cost"], pushes=pushes,
-            proof="" if data["proven_cheapest"] else ", best found", notes=html.escape(notes)))
+            proof="" if data["proven_cheapest"] else ", best found", notes=html.escape(notes),
+            rounds=data.get("rounds", "?"), party=data.get("party_size", 4)))
     page = out / "index.html"
     page.write_text(_PAGE.format(count=len(sections), sections="\n".join(sections)))
     return page

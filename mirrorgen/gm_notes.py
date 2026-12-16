@@ -6,7 +6,6 @@ from mirrorgen.geometry import Dir, pos_to_label
 from mirrorgen.puzzle import Puzzle
 
 L = pos_to_label
-PUSHES_PER_ROUND = 3  # 30 ft speed at half speed while pushing = 3 squares
 WALL_NAME = {Dir.E: "west", Dir.W: "east", Dir.S: "north", Dir.N: "south"}  # emitter fires away from its wall
 TURN = {"cw": "clockwise", "ccw": "anticlockwise"}
 WORD = {Dir.N: "north", Dir.E: "east", Dir.S: "south", Dir.W: "west"}
@@ -59,6 +58,16 @@ def _effects(b, plate) -> str:
     return " and ".join(parts) or "nothing happens"
 
 
+def _rounds_line(p) -> str:
+    est = p.rounds()
+    work = ", ".join(f"{mid} {_count(n, 'turn', 'turns')}" for mid, n in est.turns.items())
+    plate = f" One of them stays on the pressure plate." if est.plate_holders == 1 else (
+        f" {est.plate_holders} of them stay on pressure plates." if est.plate_holders else "")
+    return (f"In combat, {est.party_size} PCs who know the answer need about {_count(est.rounds, 'round', 'rounds')}, "
+            f"starting from the entry and working on different mirrors at once (PC turns per mirror: {work}).{plate} "
+            "Working out the answer, fighting, and waiting for the safe order all add to that.")
+
+
 def _goal_lines(targets) -> list[str]:
     doors = sorted({t.opens for t in targets if t.opens})
     if doors:
@@ -71,7 +80,6 @@ def gm_notes(p: Puzzle) -> str:
     b = p.board
     report = p.safety()
     final = p.final_board()
-    rounds = -(-p.pushes // PUSHES_PER_ROUND)
     rotations = p.cost - p.pushes
     targets = [c for c in b.crystals if c.role == "target"]
     traps = [c for c in b.crystals if c.role == "trap"]
@@ -92,7 +100,8 @@ def gm_notes(p: Puzzle) -> str:
               "- If the beam hits a trap crystal, it explodes: creatures within 20 feet make a DC 14 Constitution saving throw, taking 3d10 acid damage on a failure.",
               *_goal_lines(targets),
               "- Each mirror pillar weighs 300 lb and is pushed, never carried: one square per push, and it can be turned a quarter turn at a time from a neighbouring square.",
-              f"- In combat a creature pushing a pillar moves at half speed, and moving it is a free action. At 30 ft that is {PUSHES_PER_ROUND} pushes per round."]
+              "- In combat a creature gets one free action a turn to move with a pillar or to turn a mirror to any facing (not both). "
+              "Walking and pushing share its movement, and pushing costs double: at 30 ft a creature next to a pillar can push it 3 squares, or walk 2 and push 2."]
     if b.plates:
         lines.append("- A pressure plate works only while a creature stands on it.")
     if any(m.kind == "track" for m in b.mirrors.values()):
@@ -139,8 +148,8 @@ def gm_notes(p: Puzzle) -> str:
 
     proof = "the proven cheapest" if p.proven_cheapest else "the best found (a cheaper one may exist)"
     lines += ["## Solution", "",
-              f"Cheapest solution: {p.cost} actions ({_count(p.pushes, 'push', 'pushes')}, {_count(rotations, 'rotation', 'rotations')}), {proof}. "
-              f"About {rounds} round{'s' if rounds != 1 else ''} of pushing for one PC in combat.", ""]
+              f"Cheapest solution: {p.cost} actions ({_count(p.pushes, 'push', 'pushes')}, {_count(rotations, 'quarter turn', 'quarter turns')}), {proof}.", "",
+              _rounds_line(p), ""]
     if p.plates_held:
         lines += [f"One PC must stand on the plate at {', '.join(L(pl.pos) for pl in b.plates if pl.id in p.plates_held)} for the solution to work.", ""]
     runs = _runs(p.plan)
