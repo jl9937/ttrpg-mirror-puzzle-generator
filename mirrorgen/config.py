@@ -1,0 +1,149 @@
+"""Generator settings from a TOML file (PLAN.md section 7), validated with clear errors."""
+
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+from typing import Any
+
+from mirrorgen.rules import Rules
+
+TEMPLATES = ("rectangle", "octagon", "partition")
+SIDES = ("N", "E", "S", "W")
+# Pieces the generator can't place yet (PLAN.md milestone M8): must be 0, or 1 for the first two.
+NOT_YET = {"emitters": 1, "targets": 1, "track_mirrors": 0, "static_mirrors": 0, "reflective_walls": 0,
+           "splitters": 0, "filters": 0, "plates": 0, "enemies": 0}
+
+
+class ConfigError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class RoomConfig:
+    template: str = "octagon"
+    width: int = 23
+    height: int = 15
+    corner_cut: int = 3
+    doors: tuple[str, ...] = ("N", "S")
+    entry: str = "N"
+
+
+@dataclass(frozen=True)
+class PieceConfig:
+    emitters: int = 1
+    targets: int = 1
+    movable_mirrors: int = 4
+    track_mirrors: int = 0
+    static_mirrors: int = 0
+    reflective_walls: int = 0
+    splitters: int = 0
+    filters: int = 0
+    plates: int = 0
+    pillars: int = 6
+    pits: int = 0
+    glass: int = 0
+    trap_crystals: int = 4
+    enemies: int = 0
+
+
+@dataclass(frozen=True)
+class DifficultyConfig:
+    min_actions: int = 6
+    max_actions: int = 20
+    min_mirrors_in_solution: int = 3
+    keep_in_place: int = 1
+    max_attempts: int = 500
+
+
+@dataclass(frozen=True)
+class GenConfig:
+    name: str = "puzzle"
+    seed: int = 1
+    count: int = 1
+    room: RoomConfig = field(default_factory=RoomConfig)
+    pieces: PieceConfig = field(default_factory=PieceConfig)
+    rules: Rules = field(default_factory=Rules)
+    difficulty: DifficultyConfig = field(default_factory=DifficultyConfig)
+
+
+def _build(cls, raw: dict[str, Any], section: str):
+    known = {f.name: f for f in fields(cls)}
+    unknown = sorted(set(raw) - set(known))
+    if unknown:
+        raise ConfigError(f"[{section}] unknown setting(s): {', '.join(unknown)}")
+    values = {}
+    for k, v in raw.items():
+        if isinstance(v, list):
+            v = tuple(v)
+        values[k] = v
+    return cls(**values)
+
+
+def parse_config(raw: dict[str, Any]) -> GenConfig:
+    top = {k: v for k, v in raw.items() if not isinstance(v, dict)}
+    unknown = sorted(set(raw) - {"name", "seed", "count", "room", "pieces", "rules", "difficulty"})
+    if unknown:
+        raise ConfigError(f"unknown section or setting(s): {', '.join(unknown)}")
+    config = GenConfig(
+        **top,
+        room=_build(RoomConfig, raw.get("room", {}), "room"),
+        pieces=_build(PieceConfig, raw.get("pieces", {}), "pieces"),
+        rules=_build(Rules, raw.get("rules", {}), "rules"),
+        difficulty=_build(DifficultyConfig, raw.get("difficulty", {}), "difficulty"),
+    )
+    validate(config)
+    return config
+
+
+def load_config(path: Path | str) -> GenConfig:
+    with open(path, "rb") as f:
+        try:
+            raw = tomllib.load(f)
+        except tomllib.TOMLDecodeError as e:
+            raise ConfigError(f"{path}: {e}") from e
+    return parse_config(raw)
+
+
+def validate(c: GenConfig) -> None:
+    r, p, d, rules = c.room, c.pieces, c.difficulty, c.rules
+    if r.template not in TEMPLATES:
+        raise ConfigError(f"[room] template must be one of {', '.join(TEMPLATES)}, not {r.template!r}")
+    if not (9 <= r.width <= 60 and 9 <= r.height <= 40):
+        raise ConfigError("[room] width must be 9–60 and height 9–40")
+    if r.template == "partition" and r.height < 13:
+        raise ConfigError("[room] the partition template needs height >= 13")
+    if not 0 <= r.corner_cut <= min(r.width, r.height) // 3:
+        raise ConfigError(f"[room] corner_cut must be between 0 and {min(r.width, r.height) // 3}")
+    if not r.doors or any(s not in SIDES for s in r.doors) or len(set(r.doors)) != len(r.doors):
+        raise ConfigError("[room] doors must list distinct sides from N, E, S, W")
+    if r.entry not in r.doors:
+        raise ConfigError(f"[room] entry {r.entry!r} must be one of the doors {list(r.doors)}")
+    for f in fields(PieceConfig):
+        v = getattr(p, f.name)
+        if not isinstance(v, int) or v < 0:
+            raise ConfigError(f"[pieces] {f.name} must be a whole number >= 0, not {v!r}")
+    for name, allowed in NOT_YET.items():
+        if getattr(p, name) != allowed:
+            raise ConfigError(f"[pieces] {name} = {getattr(p, name)} is not supported by the generator yet (only {allowed})")
+    if not 1 <= p.movable_mirrors <= 8:
+        raise ConfigError("[pieces] movable_mirrors must be 1–8")
+    interior = (r.width - 2) * (r.height - 2) - 4 * r.corner_cut * (r.corner_cut + 1) // 2
+    needed = p.pillars + p.pits + p.glass + p.movable_mirrors
+    if needed * 2 > interior:
+        raise ConfigError(f"[room] too small for its pieces: {needed} pieces need at least {needed * 2} floor squares, the room has about {interior}")
+    if rules.beam_crossing not in ("allowed", "forbidden"):
+        raise ConfigError(f"[rules] beam_crossing must be 'allowed' or 'forbidden', not {rules.beam_crossing!r}")
+    for f in fields(DifficultyConfig):
+        v = getattr(d, f.name)
+        if not isinstance(v, int) or v < 0:
+            raise ConfigError(f"[difficulty] {f.name} must be a whole number >= 0, not {v!r}")
+    if d.min_actions > d.max_actions:
+        raise ConfigError(f"[difficulty] min_actions ({d.min_actions}) is more than max_actions ({d.max_actions})")
+    if not 1 <= d.min_mirrors_in_solution <= p.movable_mirrors:
+        raise ConfigError(f"[difficulty] min_mirrors_in_solution must be 1–{p.movable_mirrors} (the number of movable mirrors)")
+    if d.keep_in_place >= d.min_mirrors_in_solution:
+        raise ConfigError("[difficulty] keep_in_place must be less than min_mirrors_in_solution, or the start is already solved")
+    if d.max_attempts < 1:
+        raise ConfigError("[difficulty] max_attempts must be at least 1")

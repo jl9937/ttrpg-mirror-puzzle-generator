@@ -14,13 +14,14 @@ class Dir(Enum):
     S = (0, 1)
     W = (-1, 0)
 
-    @property
-    def dx(self) -> int:
-        return self.value[0]
+    # Plain attributes and the built-in identity hash: Enum's own property lookups and
+    # name-based hash are slow, and the solver uses directions millions of times.
+    # Enum equality is identity, so this hash agrees with it.
+    __hash__ = object.__hash__
 
-    @property
-    def dy(self) -> int:
-        return self.value[1]
+    def __init__(self, dx: int, dy: int) -> None:
+        self.dx = dx
+        self.dy = dy
 
     @property
     def reverse(self) -> Dir:
@@ -47,6 +48,8 @@ class Diag(Enum):
     NW = "NW"
     SE = "SE"
     SW = "SW"
+
+    __hash__ = object.__hash__  # fast identity hash, as for Dir
 
     @property
     def components(self) -> frozenset[Dir]:
