@@ -65,7 +65,7 @@ def random_settings(base: dict, seed: int) -> dict:
     rules = raw.setdefault("rules", {})
     diff = raw.setdefault("difficulty", {})
     party = diff.get("party_size", 4)
-    diff["max_rounds"] = max(diff.get("max_rounds", 5), 6)  # a mix of features takes a little longer
+    diff["max_rounds"] = max(diff.get("max_rounds", 10), 10)  # a mix of features takes a little longer
     features = set(rng.sample(FEATURES, rng.randint(1, 2)))
     if not features & {"track", "colour"}:
         features.add(rng.choice(["track", "colour"]))  # every random room gets a mirror on a track or stained glass
