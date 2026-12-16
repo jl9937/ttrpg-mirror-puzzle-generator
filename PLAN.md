@@ -489,6 +489,8 @@ Each milestone: write its tests → watch them fail → implement → all green 
 7. Two emitters with `beam_crossing="forbidden"`.
 8. Enemies placed near the beam's path at the start, middle and end, listed in GM notes.
 
+How the generator places them (as built): static mirrors and reflective walls are mirrors the chosen solution uses, frozen in place (a reflective wall must have a wall behind it). A pressure plate starts its static mirror turned away; holding the plate turns it back. A filter goes on the solved beam and the first target takes its colour; further filters are decoys off the beam. A track mirror is scrambled along one line, which becomes its track. With two targets, the generator builds the solution directly (mirrors placed one at a time on the live beam) and puts the targets where the beams end, because random layouts almost never light two targets. The first splitter sits in the source's opening run. The cheapest plan must really use every fixed mirror, track mirror, plate and splitter, or the attempt is rejected. The generator also rejects a start beam that crosses the party's entry square.
+
 ---
 
 ## 9. Notes for the implementing agent

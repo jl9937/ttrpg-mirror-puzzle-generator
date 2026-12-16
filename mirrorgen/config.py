@@ -12,9 +12,8 @@ from mirrorgen.rules import Rules
 TEMPLATES = ("rectangle", "octagon", "partition")
 SIDES = ("N", "E", "S", "W")
 EXIT_DOORS = ("locked", "open", "either")
-# Pieces the generator can't place yet (PLAN.md milestone M8): must be 0, or 1 for the first two.
-NOT_YET = {"emitters": 1, "targets": 1, "track_mirrors": 0, "static_mirrors": 0, "reflective_walls": 0,
-           "splitters": 0, "filters": 0, "plates": 0, "enemies": 0}
+FILTER_COLOURS = ("red", "blue", "gold")  # never the beam's own green
+MAX_MIRRORS = 8  # all kinds together: the goal search slows down fast beyond this
 
 
 class ConfigError(ValueError):
@@ -138,13 +137,29 @@ def validate(c: GenConfig) -> None:
         v = getattr(p, f.name)
         if not isinstance(v, int) or v < 0:
             raise ConfigError(f"[pieces] {f.name} must be a whole number >= 0, not {v!r}")
-    for name, allowed in NOT_YET.items():
-        if getattr(p, name) != allowed:
-            raise ConfigError(f"[pieces] {name} = {getattr(p, name)} is not supported by the generator yet (only {allowed})")
-    if not 1 <= p.movable_mirrors <= 8:
-        raise ConfigError("[pieces] movable_mirrors must be 1–8")
+    if not 1 <= p.emitters <= 2:
+        raise ConfigError("[pieces] emitters must be 1 or 2")
+    if not 1 <= p.targets <= 2:
+        raise ConfigError("[pieces] targets must be 1 or 2")
+    if p.targets == 2 and p.emitters == 1 and p.splitters == 0:
+        raise ConfigError("[pieces] a second target needs a second beam: set emitters = 2 or splitters >= 1")
+    if p.splitters > 2:
+        raise ConfigError("[pieces] splitters must be 0–2")
+    mirrors = p.movable_mirrors + p.track_mirrors + p.static_mirrors + p.reflective_walls
+    if p.movable_mirrors + p.track_mirrors < 1:
+        raise ConfigError("[pieces] there must be at least one movable or track mirror")
+    if mirrors > MAX_MIRRORS:
+        raise ConfigError(f"[pieces] at most {MAX_MIRRORS} mirrors in all (movable, track, static and reflective walls), not {mirrors}")
+    if p.plates > p.static_mirrors:
+        raise ConfigError("[pieces] each pressure plate turns a static mirror: plates must be <= static_mirrors")
+    if p.plates > rules.max_players_on_plates:
+        raise ConfigError(f"[pieces] plates ({p.plates}) is more than [rules] max_players_on_plates ({rules.max_players_on_plates})")
+    if p.filters > len(FILTER_COLOURS):
+        raise ConfigError(f"[pieces] filters must be 0–{len(FILTER_COLOURS)} (one per colour: {', '.join(FILTER_COLOURS)})")
+    if p.enemies > 12:
+        raise ConfigError("[pieces] enemies must be 0–12")
     interior = (r.width - 2) * (r.height - 2) - 4 * r.corner_cut * (r.corner_cut + 1) // 2 - r.interior_walls * wl[1]
-    needed = p.pillars + p.pits + p.glass + p.movable_mirrors
+    needed = p.pillars + p.pits + p.glass + mirrors + p.splitters + p.filters + p.plates
     if needed * 2 > interior:
         raise ConfigError(f"[room] too small for its pieces: {needed} pieces need at least {needed * 2} floor squares, the room has about {interior}")
     if rules.beam_crossing not in ("allowed", "forbidden"):
@@ -155,8 +170,8 @@ def validate(c: GenConfig) -> None:
             raise ConfigError(f"[difficulty] {f.name} must be a whole number >= 0, not {v!r}")
     if d.min_actions > d.max_actions:
         raise ConfigError(f"[difficulty] min_actions ({d.min_actions}) is more than max_actions ({d.max_actions})")
-    if not 1 <= d.min_mirrors_in_solution <= p.movable_mirrors:
-        raise ConfigError(f"[difficulty] min_mirrors_in_solution must be 1–{p.movable_mirrors} (the number of movable mirrors)")
+    if not 1 <= d.min_mirrors_in_solution <= p.movable_mirrors + p.track_mirrors:
+        raise ConfigError(f"[difficulty] min_mirrors_in_solution must be 1–{p.movable_mirrors + p.track_mirrors} (the number of movable and track mirrors)")
     if d.keep_in_place >= d.min_mirrors_in_solution:
         raise ConfigError("[difficulty] keep_in_place must be less than min_mirrors_in_solution, or the start is already solved")
     if d.max_attempts < 1:

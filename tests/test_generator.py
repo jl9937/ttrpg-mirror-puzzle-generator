@@ -48,7 +48,7 @@ def test_default_config_loads():
         ({"pieces": {"pillars": -1}}, "pillars"),
         ({"room": {"template": "circle"}}, "template"),
         ({"room": {"width": 9, "height": 9}, "pieces": {"pillars": 40}}, "too small"),
-        ({"pieces": {"splitters": 1}}, "not supported"),
+        ({"pieces": {"splitters": 1, "targets": 3}}, "targets"),
         ({"pieces": {"pilars": 3}}, "pilars"),
         ({"rules": {"beam_crossing": "sometimes"}}, "beam_crossing"),
         ({"room": {"entry": "E", "doors": ["N", "S"]}}, "entry"),
@@ -209,6 +209,7 @@ def check_invariants(p, config: GenConfig):
     # the start does not win, light a target or set off a trap
     start = trace(board)
     assert not start.lit and not start.triggered
+    assert board.entry not in start.cells  # the party doesn't walk in through the beam
     # cost in range, proven cheapest
     d = config.difficulty
     assert d.min_actions <= p.cost <= d.max_actions
@@ -221,7 +222,7 @@ def check_invariants(p, config: GenConfig):
     traps = [c for c in board.crystals if c.role == "trap" and len(c.faces) == 4]
     assert len(traps) == config.pieces.trap_crystals
     # enough mirrors really steer the beam in the solution
-    on_beam = [m for m in final.mirrors.values() if m.kind == "movable" and m.pos in end.cells]
+    on_beam = [m for m in final.mirrors.values() if m.kind in ("movable", "track") and m.pos in end.cells]
     assert len(on_beam) >= d.min_mirrors_in_solution
     # a locked exit: every target opens the same door, which is not the entry door.
     # An open room: no target opens anything.

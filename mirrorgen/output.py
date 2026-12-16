@@ -25,7 +25,7 @@ def write_puzzle(p: Puzzle, out_dir: Path | str) -> Path:
     (folder / "initial.txt").write_text(ascii_map(p.board))
     (folder / "solution.txt").write_text(ascii_map(final))
     (folder / "initial.svg").write_text(svg_map(p.board, title=f"{folder.name}: start"))
-    (folder / "solution.svg").write_text(svg_map(final, ghosts=p.moved_mirrors(), start=p.board, title=f"{folder.name}: solution"))
+    (folder / "solution.svg").write_text(svg_map(final, ghosts=p.moved_mirrors(), start=p.board, title=f"{folder.name}: solution", held=p.plates_held))
     (folder / "gm_notes.md").write_text(gm_notes(p))
     return folder
 
@@ -62,6 +62,7 @@ _SECTION = """<section id="{folder}">
 def write_index(out_dir: Path | str) -> Path:
     """Write out_dir/index.html showing every puzzle folder in out_dir."""
     out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
     sections = []
     for folder in sorted(p for p in out.iterdir() if (p / "puzzle.json").is_file()):
         data = json.loads((folder / "puzzle.json").read_text())

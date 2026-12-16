@@ -40,6 +40,25 @@ def _beam_ranges(beam) -> str:
     return f"{' → '.join(parts) or 'nowhere'}; it stops at the {ends}"
 
 
+def _effects(b, plate) -> str:
+    parts = []
+    for e in plate.effects:
+        if e.kind == "rotate_mirror" and e.target in b.mirrors:
+            m = b.mirrors[e.target]
+            after = m.facing
+            for _ in range(e.steps % 4):
+                after = after.cw
+            times = f" ×{e.steps}" if e.steps > 1 else ""
+            parts.append(f"fixed mirror {m.id} turns clockwise{times} (from {m.facing.name} to {after.name})")
+        elif e.kind == "open_door":
+            parts.append(f"the {e.target} door opens")
+        elif e.kind == "raise_platform":
+            parts.append(f"the platform at {e.target} rises")
+        elif e.kind == "lower_platform":
+            parts.append(f"the platform at {e.target} sinks")
+    return " and ".join(parts) or "nothing happens"
+
+
 def _goal_lines(targets) -> list[str]:
     doors = sorted({t.opens for t in targets if t.opens})
     if doors:
@@ -76,6 +95,8 @@ def gm_notes(p: Puzzle) -> str:
               f"- In combat a creature pushing a pillar moves at half speed, and moving it is a free action. At 30 ft that is {PUSHES_PER_ROUND} pushes per round."]
     if b.plates:
         lines.append("- A pressure plate works only while a creature stands on it.")
+    if any(m.kind == "track" for m in b.mirrors.values()):
+        lines.append("- A mirror on a track can only be pushed along its track (it can still be turned).")
     lines.append("")
 
     lines += ["## Setup", "",
@@ -97,13 +118,21 @@ def gm_notes(p: Puzzle) -> str:
     for m in fixed:
         lines.append(f"- Fixed mirror {m.id} at {L(m.pos)}, facing {m.facing.name}" + (" (part of the wall)." if m.kind == "reflective_wall" else "."))
     for pl in b.plates:
-        lines.append(f"- Pressure plate at {L(pl.pos)}.")
+        lines.append(f"- Pressure plate at {L(pl.pos)}: while a creature stands on it, {_effects(b, pl)}.")
+    for pos, colour in sorted(b.filters.items(), key=lambda kv: (kv[0][1], kv[0][0])):
+        lines.append(f"- {colour.capitalize()} stained glass at {L(pos)}: a beam passing through it turns {colour}.")
+    for sp in b.splitters:
+        lines.append(f"- Beam splitter at {L(sp.pos)} ({sp.orient}): the beam carries straight on and a copy turns off it.")
     for en in b.enemies:
         lines.append(f"- Enemy {en.id}{' (' + en.kind + ')' if en.kind else ''} starts at {L(en.pos)}.")
     lines += ["", "| Mirror | Starts at | Facing | Ends at | Facing |", "|---|---|---|---|---|"]
     for m in movable:
         f = final.mirrors[m.id]
-        lines.append(f"| {m.id} | {L(m.pos)} | {m.facing.name} | {L(f.pos)} | {f.facing.name} |")
+        name = m.id
+        if m.kind == "track" and m.track:
+            cells = sorted(m.track, key=lambda q: (q[1], q[0]))
+            name += f" (track {L(cells[0])}–{L(cells[-1])})"
+        lines.append(f"| {name} | {L(m.pos)} | {m.facing.name} | {L(f.pos)} | {f.facing.name} |")
     lines += ["", "Facing is the direction the mirror face looks; the beam turns 90° off the face and is blocked by the back.", ""]
 
     lines += ["## At the start", "", f"The beam runs {_beam_ranges(report.start)}.", ""]

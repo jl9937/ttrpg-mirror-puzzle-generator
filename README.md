@@ -70,7 +70,7 @@ Work in progress. Built so far:
 - [x] SVG and ASCII maps, JSON, GM notes, and an HTML page to review a batch
 - [x] The random generator, its room shapes (rectangle, octagon, Hall-style partition) and config files
 - [x] Interior wall segments, and an exit door that is either locked until the target crystal is lit or open from the start
-- [ ] Each remaining element as a generator option: static and track mirrors, splitters, colour filters, pressure plates, two emitters, enemies
+- [x] Every element as a generator option: static and track mirrors, reflective walls, splitters, colour filters, pressure plates, two beam sources, enemies
 
 The full rules, design and build order are in [PLAN.md](PLAN.md).
 
@@ -86,7 +86,7 @@ Each puzzle gets a folder (`out/hall-1/`, …) with `initial.svg`, `solution.svg
 ASCII versions, `gm_notes.md` and `puzzle.json`. `out/index.html` shows the
 whole batch on one page. Other room shapes: `configs/partition.toml`
 (a middle wall with a statue, like the original Hall of Mirrors) and
-`configs/rectangle.toml`. Change the settings in a copy of a config file:
+`configs/rectangle.toml`. `configs/features.toml`, `configs/two-beams.toml` and `configs/splitter.toml` show the extra elements. Change the settings in a copy of a config file:
 room size, interior walls, number of mirrors, pillars, pits, glass and trap crystals, and the
 difficulty range (cheapest solution between `min_actions` and `max_actions`).
 

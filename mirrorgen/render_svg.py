@@ -240,8 +240,17 @@ def _others(board: Board, out: list[str]) -> None:
                    f'<text x="{_n(cx)}" y="{_n(cy + 4)}" font-family="sans-serif" font-size="9" text-anchor="middle">{escape(e.id)}</text></g>')
 
 
+def _held(board: Board, held: frozenset[str], out: list[str]) -> None:
+    """A creature standing on each held pressure plate."""
+    for pl in board.plates:
+        if pl.id in held:
+            cx, cy = _centre(pl.pos)
+            out.append(f'<g class="plate-held">{_el("circle", cx=cx, cy=cy, r=10, fill="#fff", stroke="#000", stroke_width=1.5)}'
+                       f'<text x="{_n(cx)}" y="{_n(cy + 4)}" font-family="sans-serif" font-size="10" text-anchor="middle">PC</text></g>')
+
+
 def svg_map(board: Board, beam: BeamResult | None = None, *, ghosts: dict[str, Pos] | None = None,
-            start: Board | None = None, title: str | None = None) -> str:
+            start: Board | None = None, title: str | None = None, held: frozenset[str] = frozenset()) -> str:
     """The room as SVG. For a solution map pass `ghosts` (mirror id -> start cell) and
     `start` (the starting board, for the ghosts' facings)."""
     beam = beam if beam is not None else trace(board)
@@ -257,6 +266,7 @@ def svg_map(board: Board, beam: BeamResult | None = None, *, ghosts: dict[str, P
     _crystals(board, out)
     _emitters(board, out)
     _others(board, out)
+    _held(board, held, out)
     for mid, pos in sorted((ghosts or {}).items()):
         m0 = (start or board).mirrors[mid]
         _mirror(board, type(m0)(m0.id, pos, m0.facing, m0.kind, m0.track), out, cls="ghost")

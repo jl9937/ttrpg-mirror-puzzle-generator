@@ -1,0 +1,45 @@
+# Every kind of mirror: a track mirror, a static mirror turned by a pressure plate, a colour filter, and enemies.
+name = "features"
+seed = 42
+count = 5
+
+[room]
+template = "octagon"      # rectangle | octagon | partition
+width = 23
+height = 15
+corner_cut = 3
+doors = ["N", "S"]
+entry = "N"
+exit_door = "either"       # locked (the target opens it) | open | either
+interior_walls = 3        # straight wall segments inside the room
+wall_length = [3, 6]      # shortest and longest segment
+
+[pieces]
+emitters = 1
+targets = 1
+movable_mirrors = 3
+track_mirrors = 1
+static_mirrors = 1
+reflective_walls = 0
+splitters = 0
+filters = 2
+plates = 1
+pillars = 6
+pits = 0
+glass = 0
+trap_crystals = 4
+enemies = 3
+
+[rules]
+allow_pull = false
+mirrors_press_plates = false
+beam_crossing = "allowed"        # allowed | forbidden
+diagonal_walls_reflect = false
+max_players_on_plates = 1
+
+[difficulty]
+min_actions = 6
+max_actions = 20
+min_mirrors_in_solution = 2
+keep_in_place = 1
+max_attempts = 500
