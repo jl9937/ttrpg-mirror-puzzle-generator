@@ -165,3 +165,9 @@ def test_the_start_beam_is_reported():
     report = safest_order(hall(), B_FIRST)
     assert c("J8") in report.start.cells
     assert report.start.ends == [(c("V12"), "wall")]
+
+
+def test_dangers_name_each_mirror_and_trap_once():
+    report = safest_order(hall(), B_FIRST)
+    keys = [(w.split()[1], w.split("trap at ")[-1]) for w in report.dangers if w.startswith("If ")]
+    assert len(keys) == len(set(keys))

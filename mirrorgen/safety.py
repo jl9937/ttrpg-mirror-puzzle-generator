@@ -213,11 +213,15 @@ def safest_order(board: Board, plan: list[Action], rules: Rules | None = None, p
         report.warnings.append(f"The beam crosses the pressure plate at {pos_to_label(plate_pos[pid])}: the player holding it takes beam damage.")
 
     group_order = list(dict.fromkeys(a.mirror_id for a in order))
+    said: set[tuple] = set()  # (mirror moved too early, traps): one message each
     for sc, _, other, other_steps in sorted(tried, key=lambda t: (t[0], t[1])):
         if not sc[0] or other == order:
             continue
         first = next(s for s in other_steps if s.traps)
         x = first.action.mirror_id
+        if (x, first.traps) in said:
+            continue
+        said.add((x, first.traps))
         unfinished = {s.action.mirror_id for s in other_steps[first.step :]}  # still has moves to make
         before_x = group_order[: group_order.index(x)] if x in group_order else []
         waiting = [y for y in before_x if y in unfinished]

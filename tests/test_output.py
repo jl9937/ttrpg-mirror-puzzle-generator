@@ -191,3 +191,29 @@ def test_write_puzzle_writes_every_file(hall_puzzle, tmp_path):
     assert names == ["gm_notes.md", "initial.svg", "initial.txt", "puzzle.json", "solution.svg", "solution.txt"]
     assert folder.name == "hall-7"
     assert from_json((folder / "puzzle.json").read_text()).board == hall_puzzle.board
+
+
+def test_gm_notes_use_singular_counts():
+    board = parse_ascii("#######\n#@...*#\n#>.A..#\n#######", {"A": {"facing": "NW"}, "F2": {"crystals": [{"role": "target", "faces": "N"}]}})
+    p = make_puzzle(board, Rules(), name="one")
+    notes = gm_notes(p)
+    assert " 1 rotations" not in notes and " 1 pushes" not in notes
+
+
+def test_index_page_shows_every_puzzle(hall_puzzle, tmp_path):
+    from mirrorgen.output import write_index
+
+    write_puzzle(hall_puzzle, tmp_path)
+    write_puzzle(replace_seed(hall_puzzle, 8), tmp_path)
+    page = write_index(tmp_path)
+    html = page.read_text()
+    assert page.name == "index.html"
+    for folder in ("hall-7", "hall-8"):
+        assert f'src="{folder}/initial.svg"' in html and f'src="{folder}/solution.svg"' in html
+    assert "Mirror B" in html  # the GM notes are included
+
+
+def replace_seed(p, seed):
+    from dataclasses import replace
+
+    return replace(p, seed=seed)

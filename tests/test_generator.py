@@ -170,5 +170,5 @@ def test_cli_generates_puzzle_folders(tmp_path):
     toml.write_text(DEFAULT.read_text().replace('name = "hall"', 'name = "test"'))
     assert main(["generate", "--config", str(toml), "--seed", "5", "--count", "2", "--out", str(tmp_path / "out")]) == 0
     folders = sorted(p.name for p in (tmp_path / "out").iterdir())
-    assert folders == ["test-5", "test-6"]
+    assert folders == ["index.html", "test-5", "test-6"]  # plus a page showing them all
     assert (tmp_path / "out" / "test-5" / "solution.svg").exists()

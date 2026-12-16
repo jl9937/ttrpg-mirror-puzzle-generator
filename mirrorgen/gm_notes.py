@@ -12,6 +12,10 @@ TURN = {"cw": "clockwise", "ccw": "anticlockwise"}
 WORD = {Dir.N: "north", Dir.E: "east", Dir.S: "south", Dir.W: "west"}
 
 
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
 def _runs(plan):
     """Group consecutive identical actions on one mirror: (first action, count)."""
     out = []
@@ -94,7 +98,7 @@ def gm_notes(p: Puzzle) -> str:
 
     proof = "the proven cheapest" if p.proven_cheapest else "the best found (a cheaper one may exist)"
     lines += ["## Solution", "",
-              f"Cheapest solution: {p.cost} actions ({p.pushes} pushes, {rotations} rotations), {proof}. "
+              f"Cheapest solution: {p.cost} actions ({_count(p.pushes, 'push', 'pushes')}, {_count(rotations, 'rotation', 'rotations')}), {proof}. "
               f"About {rounds} round{'s' if rounds != 1 else ''} of pushing for one PC in combat.", ""]
     if p.plates_held:
         lines += [f"One PC must stand on the plate at {', '.join(L(pl.pos) for pl in b.plates if pl.id in p.plates_held)} for the solution to work.", ""]

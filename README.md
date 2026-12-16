@@ -27,7 +27,7 @@ mirror while enemies close in, or luring them into the beam's path.
 
 ## What the generator does
 
-For each puzzle it will produce:
+For each puzzle it produces:
 
 - a **starting map** and a **solution map**, as black-and-white SVG files and ASCII text, with a lettered and numbered grid;
 - **GM notes**: the move list ("Mirror C: push east 1, then north 4; rotate to face SE"), a safe order for the moves, warnings about orders that set off traps, the squares the beam covers at the start, and an estimate of combat rounds;
@@ -65,21 +65,38 @@ Work in progress. Built so far:
 - [x] Grid, coordinates and an ASCII map format
 - [x] Beam tracing for every element above (mirrors, splitters, filters, crystals, plates, two emitters)
 - [x] A solver that finds which mirror layouts solve a room
-- [ ] Push planner: proves the mirrors can actually be pushed into place, and finds the cheapest sequence
-- [ ] Safety check for each step and the safest order
-- [ ] SVG and ASCII maps, JSON, GM notes
-- [ ] The random generator and its config file
-- [ ] Each element as a generator option
+- [x] Push planner: proves the mirrors can actually be pushed into place, and finds the cheapest sequence
+- [x] Safety check for each step and the safest order
+- [x] SVG and ASCII maps, JSON, GM notes, and an HTML page to review a batch
+- [x] The random generator, its room shapes (rectangle, octagon, Hall-style partition) and config files
+- [ ] Each remaining element as a generator option: static and track mirrors, splitters, colour filters, pressure plates, two emitters, enemies
 
 The full rules, design and build order are in [PLAN.md](PLAN.md).
 
-## Development
+## Usage
 
 Needs Python 3.13 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv run pytest -q
+uv run python -m mirrorgen generate --config configs/default.toml --seed 1 --count 5 --out out
 ```
+
+Each puzzle gets a folder (`out/hall-1/`, …) with `initial.svg`, `solution.svg`,
+ASCII versions, `gm_notes.md` and `puzzle.json`. `out/index.html` shows the
+whole batch on one page. Other room shapes: `configs/partition.toml`
+(a middle wall with a statue, like the original Hall of Mirrors) and
+`configs/rectangle.toml`. Change the settings in a copy of a config file:
+room size, number of mirrors, pillars, pits, glass and trap crystals, and the
+difficulty range (cheapest solution between `min_actions` and `max_actions`).
+
+## Development
+
+```bash
+uv run pytest -q -m "not slow"
+```
+
+`uv run pytest -q` also runs the slow test, which checks 30 generated puzzles
+(about 3 minutes).
 
 The code is written test-first. The runtime uses only the Python standard
 library. Tests describe rooms as small ASCII maps, for example:
