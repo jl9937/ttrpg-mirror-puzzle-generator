@@ -53,7 +53,9 @@ def test_default_config_loads():
         ({"rules": {"beam_crossing": "sometimes"}}, "beam_crossing"),
         ({"room": {"entry": "E", "doors": ["N", "S"]}}, "entry"),
         ({"difficulty": {"min_mirrors_in_solution": 5}}, "min_mirrors_in_solution"),
-        ({"room": {"doors": ["N"], "entry": "N"}}, "exit door"),
+        ({"room": {"doors": ["N"], "entry": "N", "exit_door": "locked"}}, "exit door"),
+        ({"room": {"doors": ["N"], "entry": "N", "exit_door": "either"}}, "exit door"),
+        ({"room": {"exit_door": "ajar"}}, "exit_door"),
     ],
 )
 def test_bad_config_is_a_clear_error(sections, words):
@@ -78,8 +80,23 @@ def test_rectangle_has_no_cut():
 
 
 def test_room_has_an_exit_door_that_is_not_the_entry():
-    room = build_room(cfg(room={"doors": ["N", "E", "S"], "entry": "S"}), random.Random(2))
+    room = build_room(cfg(room={"doors": ["N", "E", "S"], "entry": "S", "exit_door": "locked"}), random.Random(2))
     assert room.exit in room.doors and room.exit != "south"
+
+
+def test_open_rooms_lock_no_door_and_need_only_one():
+    room = build_room(cfg(room={"doors": ["N"], "entry": "N", "exit_door": "open"}), random.Random(2))
+    assert room.exit == ""
+
+
+def test_either_gives_some_locked_and_some_open_rooms():
+    config = cfg(room={"exit_door": "either"})
+    exits = {build_room(config, random.Random(seed)).exit for seed in range(20)}
+    assert "" in exits and len(exits) >= 2
+
+
+def test_default_exit_door_is_either():
+    assert load_config(DEFAULT).room.exit_door == "either"
 
 
 def test_doors_and_entry():
@@ -206,11 +223,16 @@ def check_invariants(p, config: GenConfig):
     # enough mirrors really steer the beam in the solution
     on_beam = [m for m in final.mirrors.values() if m.kind == "movable" and m.pos in end.cells]
     assert len(on_beam) >= d.min_mirrors_in_solution
-    # the room has a way out: every target opens an exit door, which is not the entry door
+    # a locked exit: every target opens the same door, which is not the entry door.
+    # An open room: no target opens anything.
     entry_door = next(did for did, cells in board.doors.items() if any(abs(board.entry[0] - x) + abs(board.entry[1] - y) == 1 for x, y in cells))
     exits = {c.opens for c in board.crystals if c.role == "target"}
-    assert exits and None not in exits and entry_door not in exits
-    assert exits <= set(board.doors)
+    if config.room.exit_door == "open":
+        assert exits == {None}
+    elif config.room.exit_door == "locked":
+        assert len(exits) == 1 and None not in exits and entry_door not in exits and exits <= set(board.doors)
+    else:
+        assert exits == {None} or (len(exits) == 1 and entry_door not in exits and exits <= set(board.doors))
     # interior walls really are there: count solid squares inside the outer wall
     # (crystals and the beam source sit on wall squares, so count those too)
     def inner_solid(terrain, extra=()):
@@ -222,9 +244,9 @@ def check_invariants(p, config: GenConfig):
     assert inner_solid(board.terrain, on_walls) >= inner_solid(bare.terrain) + config.room.interior_walls * config.room.wall_length[0]
 
 
-@pytest.mark.parametrize("template", ["octagon", "rectangle", "partition"])
-def test_generated_puzzles_keep_every_invariant(template):
-    config = replace(FAST, room=replace(FAST.room, template=template))
+@pytest.mark.parametrize("template, exit_door", [("octagon", "locked"), ("rectangle", "open"), ("partition", "either")])
+def test_generated_puzzles_keep_every_invariant(template, exit_door):
+    config = replace(FAST, room=replace(FAST.room, template=template, exit_door=exit_door))
     for seed in (1, 2):
         check_invariants(generate(config, seed), config)
 

@@ -242,4 +242,15 @@ def test_exit_door_is_drawn_locked_then_open():
 
 def test_gm_notes_name_the_exit_door():
     p = make_puzzle(parse_ascii(EXIT_MAP, EXIT_PIECES), Rules(), name="exit")
-    assert "The north door (D1–E1) stays locked until the target crystal is lit." in gm_notes(p)
+    notes = gm_notes(p)
+    assert "The north door (D1–E1) stays locked until the target crystal is lit." in notes
+    assert "Lighting the target crystal opens the north door." in notes
+
+
+def test_gm_notes_when_no_door_is_locked():
+    pieces = {k: v for k, v in EXIT_PIECES.items() if k != "F5"} | {"F5": {"crystals": [{"role": "target", "faces": "S"}]}}
+    p = make_puzzle(parse_ascii(EXIT_MAP, pieces), Rules(), name="open")
+    notes = gm_notes(p)
+    assert "stays locked" not in notes and "opens the" not in notes
+    assert "The doors are open." in notes
+    assert "Lighting the target crystal is the goal" in notes

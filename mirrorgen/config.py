@@ -11,6 +11,7 @@ from mirrorgen.rules import Rules
 
 TEMPLATES = ("rectangle", "octagon", "partition")
 SIDES = ("N", "E", "S", "W")
+EXIT_DOORS = ("locked", "open", "either")
 # Pieces the generator can't place yet (PLAN.md milestone M8): must be 0, or 1 for the first two.
 NOT_YET = {"emitters": 1, "targets": 1, "track_mirrors": 0, "static_mirrors": 0, "reflective_walls": 0,
            "splitters": 0, "filters": 0, "plates": 0, "enemies": 0}
@@ -28,6 +29,7 @@ class RoomConfig:
     corner_cut: int = 3
     doors: tuple[str, ...] = ("N", "S")
     entry: str = "N"
+    exit_door: str = "either"  # locked (the target opens it) | open | either (chosen per puzzle)
     interior_walls: int = 0  # straight wall segments inside the room
     wall_length: tuple[int, int] = (3, 6)  # shortest and longest segment
 
@@ -122,8 +124,10 @@ def validate(c: GenConfig) -> None:
         raise ConfigError("[room] doors must list distinct sides from N, E, S, W")
     if r.entry not in r.doors:
         raise ConfigError(f"[room] entry {r.entry!r} must be one of the doors {list(r.doors)}")
-    if len(r.doors) < 2:
-        raise ConfigError("[room] the room needs an exit door besides the entry: list at least two doors")
+    if r.exit_door not in EXIT_DOORS:
+        raise ConfigError(f"[room] exit_door must be one of {', '.join(EXIT_DOORS)}, not {r.exit_door!r}")
+    if r.exit_door != "open" and len(r.doors) < 2:
+        raise ConfigError(f"[room] exit_door = {r.exit_door!r} needs an exit door besides the entry: list at least two doors, or use exit_door = \"open\"")
     if not isinstance(r.interior_walls, int) or not 0 <= r.interior_walls <= 12:
         raise ConfigError(f"[room] interior_walls must be a whole number 0–12, not {r.interior_walls!r}")
     longest = min(r.width, r.height) - 4 if r.interior_walls else 99  # only matters when there are walls

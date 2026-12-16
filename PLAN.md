@@ -348,6 +348,7 @@ height = 15
 corner_cut = 3
 doors = ["N", "S"]
 entry = "N"
+exit_door = "either"      # locked: the target opens an exit door | open | either: chosen per puzzle
 interior_walls = 3        # straight wall segments inside the room
 wall_length = [3, 6]      # shortest and longest segment
 

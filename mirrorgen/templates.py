@@ -25,7 +25,7 @@ class Room:
     height: int
     terrain: list[list[Terrain]]  # terrain[y][x]
     entry: Pos
-    exit: str = ""  # id of the door the target opens; never the entry door
+    exit: str = ""  # id of the locked door the target opens ("" if the doors are open); never the entry door
     doors: dict[str, set[Pos]] = field(default_factory=dict)
     fixed_mirrors: list[Mirror] = field(default_factory=list)  # reflective walls
     partition_x: int | None = None
@@ -72,7 +72,8 @@ def build_room(config: GenConfig, rng: random.Random) -> Room:
         room.doors[DOOR_IDS[side]] = set(door_cells[side])
         for x, y in door_cells[side]:
             terrain[y][x] = Terrain.DOOR
-    room.exit = DOOR_IDS[rng.choice([s for s in r.doors if s != r.entry])]
+    if r.exit_door == "locked" or (r.exit_door == "either" and rng.random() < 0.5):
+        room.exit = DOOR_IDS[rng.choice([s for s in r.doors if s != r.entry])]
 
     if r.template in ("octagon", "partition") and r.corner_cut:
         diagonal = _cut(room, r.corner_cut)

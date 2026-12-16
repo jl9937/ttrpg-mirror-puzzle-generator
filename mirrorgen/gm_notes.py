@@ -40,6 +40,14 @@ def _beam_ranges(beam) -> str:
     return f"{' → '.join(parts) or 'nowhere'}; it stops at the {ends}"
 
 
+def _goal_lines(targets) -> list[str]:
+    doors = sorted({t.opens for t in targets if t.opens})
+    if doors:
+        return [f"- Lighting the target crystal opens the {' and '.join(doors)} door{'s' if len(doors) > 1 else ''}."]
+    return ["- The doors are open. Lighting the target crystal is the goal: decide what it does "
+            "(a hidden vault opens, a ward falls, the statue gives up its treasure)."]
+
+
 def gm_notes(p: Puzzle) -> str:
     b = p.board
     report = p.safety()
@@ -63,7 +71,7 @@ def gm_notes(p: Puzzle) -> str:
     lines += ["## Rules", "",
               "- The beam is always on. A creature that moves through the beam, or starts its turn in it, takes 2d10 acid damage.",
               "- If the beam hits a trap crystal, it explodes: creatures within 20 feet make a DC 14 Constitution saving throw, taking 3d10 acid damage on a failure.",
-              "- Lighting the target crystal opens the door the party is heading for.",
+              *_goal_lines(targets),
               "- Each mirror pillar weighs 300 lb and is pushed, never carried: one square per push, and it can be turned a quarter turn at a time from a neighbouring square.",
               f"- In combat a creature pushing a pillar moves at half speed, and moving it is a free action. At 30 ft that is {PUSHES_PER_ROUND} pushes per round."]
     if b.plates:

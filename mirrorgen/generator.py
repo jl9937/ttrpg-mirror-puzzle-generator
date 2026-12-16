@@ -125,17 +125,18 @@ def _border_cells(lay: _Layout) -> list[tuple[Pos, Dir]]:
 def _place_source_and_target(lay: _Layout, rng: random.Random) -> None:
     room = lay.room
     border = _border_cells(lay)
+    opens = {"opens": room.exit} if room.exit else {}  # an open room: lighting the target is the goal itself
     if room.statue is not None:
         sx, sy = room.statue
         face = room.statue_face
         lay.put(room.statue, "*")
         lay.pieces[pos_to_label(room.statue)] = {"crystals": [
-            {"role": "target", "faces": face.name, "opens": room.exit}, {"role": "trap", "faces": face.reverse.name}]}
+            {"role": "target", "faces": face.name, **opens}, {"role": "trap", "faces": face.reverse.name}]}
         target, target_front = room.statue, _step(room.statue, face.reverse)
     else:
         tpos, inward = rng.choice(border)
         lay.put(tpos, "*")
-        lay.pieces[pos_to_label(tpos)] = {"crystals": [{"role": "target", "faces": inward.reverse.name, "opens": room.exit}]}
+        lay.pieces[pos_to_label(tpos)] = {"crystals": [{"role": "target", "faces": inward.reverse.name, **opens}]}
         target, target_front = tpos, _step(tpos, inward)
     lay.reserved |= {target_front}
     far = [(p, d) for p, d in border if lay.char(p) == "#" and abs(p[0] - target[0]) + abs(p[1] - target[1]) >= (room.width + room.height) // 3]

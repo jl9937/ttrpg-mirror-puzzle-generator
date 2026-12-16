@@ -69,7 +69,7 @@ Work in progress. Built so far:
 - [x] Safety check for each step and the safest order
 - [x] SVG and ASCII maps, JSON, GM notes, and an HTML page to review a batch
 - [x] The random generator, its room shapes (rectangle, octagon, Hall-style partition) and config files
-- [x] Interior wall segments, and an exit door that the target crystal unlocks
+- [x] Interior wall segments, and an exit door that is either locked until the target crystal is lit or open from the start
 - [ ] Each remaining element as a generator option: static and track mirrors, splitters, colour filters, pressure plates, two emitters, enemies
 
 The full rules, design and build order are in [PLAN.md](PLAN.md).
