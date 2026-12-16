@@ -26,7 +26,10 @@
     </div>
     <div id="sections"></div>
     <div class="row actions">
-      <button type="submit" id="generate" disabled>Loading…</button>
+      <button type="submit" id="generate" class="go" disabled>Loading…</button>
+      <button type="button" id="seed-generate" class="needs-python" disabled title="Pick a new seed, keep the settings, and generate">New seed + generate</button>
+      <button type="button" id="random-settings" class="needs-python" disabled title="Pick a random mix of room shapes and pieces (room size and difficulty stay)">Random settings</button>
+      <button type="button" id="random-generate" class="needs-python" disabled title="Pick random settings and a new seed, and generate">Random settings + generate</button>
       <button type="button" id="cancel" hidden>Cancel</button>
       <span id="status" role="status"></span>
     </div>

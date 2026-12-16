@@ -43,6 +43,19 @@ really be made. Puzzles are generated from a seed, so the same seed always
 gives the same puzzle. Many puzzles have more than one solution, and that's
 intended: players often find a route the GM didn't expect.
 
+With one beam and one target, the generator builds the solution on purpose: it
+lays a beam route that bends round the room's walls, puts a mirror at each bend
+and the target where the route ends, then scrambles the mirrors. It rejects a
+room when:
+
+- a shortcut exists: the target can be lit with fewer than `min_bends` mirrors (default 4), wherever they are placed;
+- the cheapest solution pushes or turns fewer than `min_moved_mirrors` mirrors (default 3);
+- the solved beam crosses less than `min_spread` of the room's rows, or of its columns (default 0.5).
+
+A gate needs part of the room that the party can only reach through it. If the
+room has none, the generator closes other openings: with wall, or with a glass
+window where the beam passes.
+
 ## Puzzle elements
 
 | Element | What it does |

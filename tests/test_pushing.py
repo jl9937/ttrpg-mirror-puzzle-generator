@@ -309,3 +309,25 @@ def test_cheapest_plan_flags_a_plan_that_may_not_be_cheapest(monkeypatch):
     assert isinstance(res, Found)
     assert res.cost > lowest
     assert not res.proven_cheapest
+
+
+def test_cheapest_plan_stops_at_its_layout_budget():
+    # A budget of one layout: whatever it finds is not proven cheapest, and no budget is never Infeasible.
+    full = cheapest_plan(hall(), Rules())
+    assert isinstance(full, Found)
+    capped = cheapest_plan(hall(), Rules(), max_layouts=1)
+    assert isinstance(capped, (Found, Unknown))
+    if isinstance(capped, Found):
+        assert not capped.proven_cheapest or capped.cost == full.cost
+    board = mk(["#####", "#@>o*", "#####"], {"E2": {"crystals": [{"role": "target", "faces": "E"}]}})
+    assert isinstance(cheapest_plan(board, Rules(), max_layouts=1), Infeasible)  # no layout at all: still impossible
+
+
+def test_cheapest_plan_gives_up_after_too_many_unfinished_layouts(monkeypatch):
+    import mirrorgen.pushing as pushing
+
+    calls = []
+    real = pushing.plan_pushes
+    monkeypatch.setattr(pushing, "plan_pushes", lambda *a, **k: calls.append(1) or real(*a, **k))
+    res = cheapest_plan(hall(), Rules(), max_nodes=1, max_unknown=2)  # every layout runs out of nodes
+    assert isinstance(res, Unknown) and len(calls) == 2

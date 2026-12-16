@@ -18,7 +18,7 @@ def feat(pieces=None, rules=None, room=None):
         room={"interior_walls": 3, **(room or {})},
         pieces=pieces or {},
         rules=rules or {},
-        difficulty={"min_actions": 4, "max_actions": 16, "min_mirrors_in_solution": 2, "max_attempts": 300},
+        difficulty={"min_actions": 4, "max_actions": 16, "min_mirrors_in_solution": 2, "max_attempts": 300, "min_bends": 3},
     )
 
 

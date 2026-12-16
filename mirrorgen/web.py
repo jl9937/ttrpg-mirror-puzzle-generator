@@ -8,7 +8,9 @@ back as {"error": message}, never as an exception.
 
 from __future__ import annotations
 
+import copy
 import json
+import random
 
 from mirrorgen.config import ConfigError, parse_config
 from mirrorgen.generator import GenerationFailed, generate
@@ -46,3 +48,61 @@ def generate_json(settings: str) -> str:
         "proven_cheapest": p.proven_cheapest,
         "puzzle": to_json(p),
     })
+
+
+ALL_SHAPES = ("rectangle", "octagon", "partition", "l_shape", "cross", "notched", "two_rooms")
+GAP_SHAPES = ("two_rooms", "partition")  # shapes with a gap in a wall, where a gate fits
+FEATURES = ("fixed mirror", "platform", "gate", "colour", "pits", "glass", "track")
+
+
+def random_settings(base: dict, seed: int) -> dict:
+    """A random mix of room shapes and pieces on top of `base` (the form's settings). The room
+    size, rules and difficulty stay as they are; the mix is always valid, and the same seed
+    gives the same mix."""
+    rng = random.Random(seed)
+    raw = copy.deepcopy(base)
+    room, pieces = raw.setdefault("room", {}), raw.setdefault("pieces", {})
+    rules = raw.setdefault("rules", {})
+    party = raw.setdefault("difficulty", {}).get("party_size", 4)
+    features = set(rng.sample(FEATURES, rng.randint(1, 3)))
+    if party < 2:
+        features -= {"fixed mirror", "platform", "gate"}  # every plate needs a PC to spare
+    if "gate" in features:
+        room["template"] = rng.choice(GAP_SHAPES)
+    else:
+        room["template"] = sorted(rng.sample(ALL_SHAPES, rng.randint(1, 2)), key=ALL_SHAPES.index)
+    room["interior_walls"] = rng.randint(1, 4)
+    room["exit_door"] = rng.choice(["either", "locked", "open"])
+    for key in ("track_mirrors", "static_mirrors", "reflective_walls", "splitters", "filters", "plates",
+                "platforms", "gates", "decoys", "pits", "glass"):
+        pieces[key] = 0
+    pieces.update(emitters=1, targets=1, movable_mirrors=rng.randint(4, 5), pillars=rng.randint(3, 8),
+                  trap_crystals=rng.randint(2, 6), enemies=rng.randint(0, 3))
+    if "fixed mirror" in features:
+        pieces.update(static_mirrors=1, plates=1)
+    if "platform" in features:
+        pieces["platforms"] = 1
+    if "gate" in features:
+        pieces["gates"] = 1
+    if "colour" in features:
+        pieces.update(filters=1, decoys=rng.randint(0, 1))
+    if "pits" in features:
+        pieces["pits"] = rng.randint(2, 4)
+    if "glass" in features:
+        pieces["glass"] = rng.randint(1, 2)
+    if "track" in features:
+        pieces["track_mirrors"] = 1
+    plates = pieces["plates"] + pieces["platforms"] + pieces["gates"]
+    rules["max_players_on_plates"] = min(party - 1, max(plates, rules.get("max_players_on_plates", 1)))
+    return raw
+
+
+def random_settings_json(base: str, seed: int) -> str:
+    """random_settings for the page: JSON in, JSON out, {"error": message} on bad input."""
+    try:
+        raw = json.loads(base)
+        if not isinstance(raw, dict):
+            raise ValueError("settings must be a JSON object")
+        return json.dumps(random_settings(raw, int(seed)))
+    except (ValueError, TypeError) as e:
+        return json.dumps({"error": str(e)})

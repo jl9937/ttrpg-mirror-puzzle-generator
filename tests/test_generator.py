@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 
 from mirrorgen.beam import trace
-from mirrorgen.board import Terrain
+from mirrorgen.board import Terrain, parse_ascii
 from mirrorgen.cli import main
 from mirrorgen.config import ConfigError, GenConfig, load_config, parse_config
-from mirrorgen.generator import GenerationFailed, generate
+from mirrorgen.generator import GenerationFailed, beam_spread, fewest_mirrors, generate
 from mirrorgen.geometry import Diag
 from mirrorgen.plancheck import check_plan
 from mirrorgen.puzzle_io import to_json
@@ -56,6 +56,10 @@ def test_default_config_loads():
         ({"room": {"doors": ["N"], "entry": "N", "exit_door": "locked"}}, "exit door"),
         ({"room": {"doors": ["N"], "entry": "N", "exit_door": "either"}}, "exit door"),
         ({"room": {"exit_door": "ajar"}}, "exit_door"),
+        ({"difficulty": {"min_spread": 1.5}}, "min_spread"),
+        ({"difficulty": {"min_bends": 6}}, "min_bends"),
+        ({"difficulty": {"min_moved_mirrors": 9}}, "min_moved_mirrors"),
+        ({"difficulty": {"min_spread": -0.1}}, "min_spread"),
     ],
 )
 def test_bad_config_is_a_clear_error(sections, words):
@@ -192,6 +196,59 @@ def test_bad_interior_wall_settings(room, words):
 FAST = cfg(room={"interior_walls": 3}, difficulty={"min_actions": 4, "max_actions": 16, "min_mirrors_in_solution": 2, "max_attempts": 200})
 
 
+# ---- spread ------------------------------------------------------------------------------
+
+SPREAD_ROOM = [
+    "#########",
+    "#@......#",
+    "#.......#",
+    "#.......#",
+    "#.......#",
+    "#########",
+]
+
+
+def test_beam_spread_is_the_smaller_share_of_rows_and_columns_the_beam_crosses():
+    board = parse_ascii("\n".join(SPREAD_ROOM))
+    # the inside is 7 columns by 4 rows
+    straight = [(x, 1) for x in range(1, 8)]  # all the columns, one row
+    assert beam_spread(board, straight) == pytest.approx(1 / 4)
+    bent = straight + [(7, y) for y in range(1, 5)]  # then down the whole east side
+    assert beam_spread(board, bent) == pytest.approx(1.0)
+    half = [(x, 2) for x in range(1, 5)] + [(4, 3)]  # 4 of 7 columns, 2 of 4 rows
+    assert beam_spread(board, half) == pytest.approx(min(4 / 7, 2 / 4))
+    assert beam_spread(board, []) == 0
+    # cells in the wall (the beam source, a crystal) don't widen it
+    assert beam_spread(board, [(0, 1), (1, 1), (8, 1)]) == pytest.approx(min(1 / 7, 1 / 4))
+
+
+# fewest_mirrors: the fewest movable mirrors that could light the target, put anywhere a mirror can stand
+@pytest.mark.parametrize("rows, pieces, n", [
+    (["#####", "#@..#", ">...*", "#####"], {"E3": {"crystals": [{"role": "target", "faces": "E"}]}}, 0),
+    (["###*#", "#@..#", ">...#", "#####"], {"D1": {"crystals": [{"role": "target", "faces": "N"}]}}, 1),
+    # a winding corridor: east, north, west, south, west, north = five turns
+    (["#*#####", "#@#...#", "#.#.#.#", "#...#.#", "#####.#", "#>....#", "#######"],
+     {"B1": {"crystals": [{"role": "target", "faces": "N"}]}}, 5),
+    # a fixed mirror turns the beam for free
+    (["###*#", "#@..#", ">..a#", "#####"], {"D1": {"crystals": [{"role": "target", "faces": "N"}]}, "a": {"facing": "NW", "kind": "static"}}, 0),
+    # movable mirrors don't count: they can be moved
+    (["###*#", "#@..#", ">.A.#", "#####"], {"D1": {"crystals": [{"role": "target", "faces": "N"}]}, "A": {"facing": "SE"}}, 1),
+    # no way at all
+    (["#*###", "#o..#", "#@..#", ">...#", "#####"], {"B1": {"crystals": [{"role": "target", "faces": "N"}]}}, None),
+])
+def test_fewest_mirrors(rows, pieces, n):
+    assert fewest_mirrors(parse_ascii("\n".join(rows), pieces)) == n
+
+
+def test_default_spread_and_a_spread_room():
+    assert load_config(DEFAULT).difficulty.min_spread == 0.5
+    config = replace(FAST, difficulty=replace(FAST.difficulty, min_spread=0.6))
+    for seed in (1, 2, 3):
+        p = generate(config, seed)
+        final = p.final_board()
+        assert beam_spread(final, trace(final).cells) >= 0.6
+
+
 def test_same_seed_same_puzzle_and_different_seed_different_puzzle():
     a = generate(FAST, 11)
     assert to_json(a) == to_json(generate(FAST, 11))
@@ -226,6 +283,13 @@ def check_invariants(p, config: GenConfig):
     # enough mirrors really steer the beam in the solution
     on_beam = [m for m in final.mirrors.values() if m.kind in ("movable", "track") and m.pos in end.cells]
     assert len(on_beam) >= d.min_mirrors_in_solution
+    # the solved beam spreads across the room, not along one edge
+    assert beam_spread(final, end.cells) >= d.min_spread
+    # no shortcut: however the mirrors are placed, the target needs at least min_bends of them
+    if len(board.emitters) == 1 and len(board.crystals_at) and not board.splitters:
+        assert fewest_mirrors(board) >= d.min_bends
+    # the party has to push or turn several mirrors, not one or two
+    assert len({a.mirror_id for a in p.plan}) >= d.min_moved_mirrors
     # a locked exit: every target opens the same door, which is not the entry door.
     # An open room: no target opens anything.
     entry_door = next(did for did, cells in board.doors.items() if any(abs(board.entry[0] - x) + abs(board.entry[1] - y) == 1 for x, y in cells))

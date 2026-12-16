@@ -61,10 +61,10 @@ class Puzzle:
 
 
 def make_puzzle(board: Board, rules: Rules | None = None, *, name: str, seed: int | None = None,
-                max_nodes: int = 200_000, goal_max_nodes: int = 200_000) -> Puzzle:
+                max_nodes: int = 200_000, goal_max_nodes: int = 200_000, max_layouts: int | None = None, max_unknown: int | None = None) -> Puzzle:
     """Solve `board` and wrap it as a Puzzle with the cheapest plan in its safest order."""
     rules = rules or Rules()
-    res = cheapest_plan(board, rules, max_nodes=max_nodes, goal_max_nodes=goal_max_nodes)
+    res = cheapest_plan(board, rules, max_nodes=max_nodes, goal_max_nodes=goal_max_nodes, max_layouts=max_layouts, max_unknown=max_unknown)
     if not isinstance(res, Found):
         raise NotSolvable(getattr(res, "reason", "no plan exists"))
     report = safest_order(board, res.plan, rules, res.goal.plates_held)

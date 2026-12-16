@@ -432,6 +432,8 @@ def cheapest_plan(
     *,
     max_nodes: int = DEFAULT_MAX_NODES,
     goal_max_nodes: int = 200_000,
+    max_layouts: int | None = None,
+    max_unknown: int | None = None,
 ) -> PlanResult:
     """The cheapest plan over all goal layouts.
 
@@ -439,7 +441,9 @@ def cheapest_plan(
     cost is no more than the next layout's lower bound. `Infeasible` only if the goal
     search finished and every layout was proved unreachable; if any layout hit the
     node limit (or the goal search might be incomplete) and no plan was found, the
-    answer is `Unknown`.
+    answer is `Unknown`. `max_layouts` caps how many layouts are planned: past it, the best
+    plan so far is returned unproven (or `Unknown` if there is none). `max_unknown` gives up,
+    with `Unknown`, once that many layouts ran out of nodes before any plan was found.
     """
     from mirrorgen.solver import search_goal_configs
 
@@ -448,8 +452,12 @@ def cheapest_plan(
     best: Found | None = None
     unknown: list[tuple[GoalConfig, Unknown]] = []
     worlds: dict[frozenset, _World] = {}  # one cached World (and distance maps) per plate set
-    for cfg in search.configs:
+    stopped = False
+    for tried, cfg in enumerate(search.configs):
         if best is not None and best.cost <= cfg.lower_bound_cost:
+            break
+        if max_layouts is not None and tried >= max_layouts:
+            stopped = True
             break
         world = worlds.get(cfg.plates_held)
         if world is None:
@@ -460,13 +468,17 @@ def cheapest_plan(
                 best = res
         elif isinstance(res, Unknown):
             unknown.append((cfg, res))
+            if best is None and max_unknown is not None and len(unknown) >= max_unknown:
+                return res
     if best is not None:
         # A layout that ran out of nodes could still beat `best` if its lower bound is below
         # best's cost; an unfinished goal search could have missed a cheaper layout.
-        unproven = not search.complete or any(cfg.lower_bound_cost < best.cost for cfg, _ in unknown)
+        unproven = stopped or not search.complete or any(cfg.lower_bound_cost < best.cost for cfg, _ in unknown)
         return replace(best, proven_cheapest=not unproven)
     if unknown:
         return unknown[0][1]
+    if stopped:
+        return Unknown(f"stopped after planning {max_layouts} layouts")
     if not search.complete:
         return Unknown(f"goal search stopped at its node limit ({goal_max_nodes}) before finding a layout")
     return Infeasible()

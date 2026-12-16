@@ -503,6 +503,12 @@ How the generator places them (as built): static mirrors and reflective walls ar
 
 Added 2026-12-16: a coloured target makes the exit a coloured door (the notes and the map say which colour opens it). A decoy crystal (`decoys`, needs `filters`) sits in a wall where a near miss sends a beam of another colour than the target needs. A platform (`platforms`) sits raised on the solved beam, with a plate off the beam that lowers it. A gate (`gates`) closes a 1–3 square gap in a wall so that the party cannot reach a mirror the solution moves, with a plate on the party's side that opens it. Every plate must be needed: held by a PC in the cheapest plan, or by a mirror the plan pushes onto it. Every map has a key to the symbols on it, and colours are two letters (Gr green, Go gold, Re red, Bl blue).
 
+Added 2026-12-16, after reviewing generated puzzles ("the laser barely covers any vertical distance", "way too easy"): with one beam source, one target and no splitter, the generator builds the solution instead of searching random layouts. It walks a beam route from the source (or back from the statue, then puts the source where the route ends), with a mirror at each bend, and puts the target where it ends. Then it checks, besides everything above:
+- `min_bends` (default 4): the fewest mirrors that could light the target, placed anywhere a mirror can stand, with all plates held, fixed mirrors counted as free turns and movable mirrors ignored. Fewer means a shortcut, and the room is redrawn.
+- `min_moved_mirrors` (default 3): mirrors the cheapest plan pushes or turns.
+- `min_spread` (default 0.5): the solved beam crosses at least this share of the room's rows, and of its columns.
+A gate can also come from closing the room's other openings (wall, or a glass window where a beam passes) until the gate shuts off a mirror the plan moves; every square must be reachable once the gate opens. Mirrors can't cross door squares, so that mirror starts and ends on the gate's far side. The planner gives up on a room after 40 goal layouts, or after 3 that run out of nodes before any plan is found.
+
 ---
 
 ## 9. Notes for the implementing agent

@@ -75,3 +75,47 @@ def test_site_build_has_the_page_the_package_and_the_presets(tmp_path):
     assert presets["default"]["pieces"]["gates"] == 0  # filled in from the defaults for the form
     html = (out / "index.html").read_text()
     assert "app.js" in html
+
+
+# ---- random settings ----------------------------------------------------------------------
+
+def test_random_settings_are_valid_varied_and_repeatable():
+    from mirrorgen.config import parse_config
+    from mirrorgen.web import random_settings
+
+    base = preset("default")
+    seen = set()
+    for seed in range(1, 41):
+        raw = random_settings(base, seed)
+        assert raw == random_settings(base, seed)  # the same seed gives the same mix
+        config = parse_config(raw)  # always valid
+        # the room size and the difficulty come from the base settings
+        assert (config.room.width, config.room.height) == (base["room"]["width"], base["room"]["height"])
+        assert raw["difficulty"] == {**base["difficulty"], **raw["difficulty"]}
+        p = config.pieces
+        assert p.movable_mirrors >= 3
+        if p.gates:
+            templates = config.room.template if isinstance(config.room.template, tuple) else (config.room.template,)
+            assert set(templates) <= {"two_rooms", "partition"}  # gates need a gap in a wall
+        seen.add((config.room.template, p.static_mirrors, p.filters, p.platforms, p.gates, p.pits))
+    assert len(seen) > 20
+
+
+def test_random_settings_json_takes_the_form_and_a_seed():
+    from mirrorgen.web import random_settings_json
+
+    out = json.loads(random_settings_json(json.dumps(preset("default")), 5))
+    assert out["pieces"]["movable_mirrors"] >= 3
+    assert "error" in json.loads(random_settings_json("[1]", 5))
+
+
+@pytest.mark.slow
+def test_random_settings_usually_generate():
+    from mirrorgen.web import random_settings
+
+    ok = 0
+    for seed in range(1, 13):
+        raw = random_settings(preset("default"), seed)
+        out = json.loads(generate_json(json.dumps({**raw, "seed": seed})))
+        ok += "error" not in out
+    assert ok >= 11

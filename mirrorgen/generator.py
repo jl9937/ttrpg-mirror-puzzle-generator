@@ -25,14 +25,15 @@ same puzzle.
 
 from __future__ import annotations
 
+import copy
 import random
-from collections import Counter
+from collections import Counter, deque
 
 from dataclasses import replace
 
-from mirrorgen.beam import trace
-from mirrorgen.board import Board, Enemy, parse_ascii
-from mirrorgen.config import FILTER_COLOURS, GenConfig
+from mirrorgen.beam import reflect, trace
+from mirrorgen.board import Board, Enemy, Terrain, parse_ascii
+from mirrorgen.config import FILTER_COLOURS, DifficultyConfig, GenConfig
 from mirrorgen.geometry import Diag, Dir, Pos, pos_to_label
 from mirrorgen.puzzle import NotSolvable, Puzzle, make_puzzle
 from mirrorgen.solver import search_goal_configs
@@ -40,6 +41,8 @@ from mirrorgen.templates import Room, RoomError, build_room
 
 GOAL_NODES = 100_000
 PICK_NODES = 20_000  # picking a solution only needs some good layouts, not all of them
+PLAN_LAYOUTS = 40  # goal layouts to plan before giving up on a room (each up to PLAN_NODES)
+PLAN_UNKNOWN = 3  # layouts that may run out of nodes before a room is given up
 PLAN_NODES = 5_000  # layouts that need more are rarely accepted; rejecting them early saves minutes
 MIRROR_LETTERS = "ABCDEFGH"
 SPLITTER_CHARS = ("/", "\\")
@@ -147,6 +150,167 @@ def _target_spec(lay: _Layout, faces: Dir) -> dict:
     return spec
 
 
+def beam_spread(board: Board, cells) -> float:
+    """How far the beam reaches across the room: the share of the room's rows it crosses, or of
+    its columns, whichever is smaller. A beam that runs along one wall scores low; one that
+    crosses the room both ways scores near 1. Cells in the wall (beam source, crystals) don't count."""
+    inside = [(x, y) for y in range(board.height) for x in range(board.width) if board.terrain[y][x] is not Terrain.WALL]
+    hit = [p for p in cells if board.in_bounds(p) and board.terrain[p[1]][p[0]] is not Terrain.WALL]
+    if not inside or not hit:
+        return 0.0
+
+    def share(axis: int) -> float:
+        span = max(p[axis] for p in inside) - min(p[axis] for p in inside) + 1
+        return (max(p[axis] for p in hit) - min(p[axis] for p in hit) + 1) / span
+
+    return min(share(0), share(1))
+
+
+def fewest_mirrors(board: Board) -> int | None:
+    """The fewest movable mirrors that could light the target, put anywhere a mirror can stand,
+    with every pressure plate held (gates open, platforms down). Movable mirrors already in the
+    room don't count: they can be moved. Fixed mirrors turn the beam for free. None if no
+    placement lights it; only for rooms with one beam source and one target."""
+    targets = [c for c in board.crystals if c.role == "target"]
+    if len(board.emitters) != 1 or len(targets) != 1:
+        return None
+    board = board.apply_plates(frozenset(pl.id for pl in board.plates))
+    target = targets[0]
+    fixed = {m.pos: m.facing for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")}
+    blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
+    raised = board.raised_platforms
+    others = set(board.crystals_at) | set(board.emitter_at)
+    e = board.emitters[0]
+    dist = {(e.pos, e.dir): 0}
+    queue = deque([(0, e.pos, e.dir)])
+    while queue:  # 0-1 breadth-first search: going straight is free, a mirror costs 1
+        cost, pos, d = queue.popleft()
+        if dist.get((pos, d)) != cost:
+            continue
+        p = (pos[0] + d.dx, pos[1] + d.dy)
+        if not board.in_bounds(p):
+            continue
+        if p == target.pos:
+            if d in target.faces:
+                return cost
+            continue
+        t = board.terrain_at(p)
+        if p in others or t in blocked or p in raised:
+            continue
+        moves = []
+        if p in fixed:
+            out = reflect(fixed[p], d)
+            if out is not None:
+                moves.append((cost, out))
+        else:
+            moves.append((cost, d))
+            if t in (Terrain.FLOOR, Terrain.PLATE) and p not in board.splitter_at:
+                moves += [(cost + 1, d.cw), (cost + 1, d.ccw)]
+        for c, nd in moves:
+            if c < dist.get((p, nd), 99):
+                dist[(p, nd)] = c
+                (queue.appendleft if c == cost else queue.append)((c, p, nd))
+    return None
+
+
+BEAM_PASSES = set(".@_=+")  # floor, entry, pit, glass, plate
+ROUTE_TRIES = 300
+
+
+def _diag(into: Dir, out: Dir) -> Diag:
+    """The mirror facing that turns a beam travelling `into` so it leaves travelling `out`."""
+    return next(f for f in Diag if f.components == frozenset({into.reverse, out}))
+
+
+def _walk(lay: _Layout, rng: random.Random, pos: Pos, d: Dir, bends: int):
+    """A beam route from `pos` travelling `d`, with a mirror at each of `bends` turns. Returns
+    (turns, end cell, last direction, cells crossed) or None. Turn cells are free floor, and the
+    route never crosses a turn cell or puts a turn on a cell it has already crossed."""
+    room = lay.room
+    turns: list[tuple[Pos, Dir, Dir]] = []
+    path: list[Pos] = []
+    for i in range(bends + 1):
+        run: list[Pos] = []
+        p = pos
+        while True:
+            p = _step(p, d)
+            if not (0 <= p[0] < room.width and 0 <= p[1] < room.height):
+                return None
+            if any(p == q for q, _, _ in turns):
+                return None
+            if lay.char(p) in BEAM_PASSES:
+                run.append(p)
+                continue
+            break
+        if i == bends:
+            return turns, p, d, path + run
+        crossed = set(path)
+        spots = [q for q in run if lay.char(q) == "." and q not in lay.reserved and q not in crossed]
+        if not spots:
+            return None
+        # favour long runs, so the beam reaches across the room
+        q = rng.choices(spots, weights=[run.index(s) + 1 for s in spots])[0]
+        path += run[: run.index(q) + 1]
+        nd = rng.choice([d.cw, d.ccw])
+        turns.append((q, d, nd))
+        pos, d = q, nd
+    return None
+
+
+def _route_solution(lay: _Layout, rng: random.Random, n_pick: int, need: int, diff: DifficultyConfig, n_fixed: int = 0):
+    """Build the solution on purpose: walk a winding beam route, a mirror at each turn, and put
+    the target where it ends (or, with a statue target, walk back from the statue and put the
+    beam source there). Keep it only if no shortcut with fewer mirrors lights the target and the
+    beam spreads across the room. Returns the filled-in layout and the mirror placements."""
+    room = lay.room
+    border = _border_cells(lay)
+    if not border:
+        raise _Reject("no wall for the beam source")
+    entries = set(border)
+    low = min(max(need, n_fixed + diff.min_bends, n_fixed + diff.min_moved_mirrors), n_pick)  # fixed mirrors turn the beam for free
+    for _ in range(ROUTE_TRIES):
+        trial = copy.deepcopy(lay)
+        if room.statue is not None:
+            start, d = room.statue, room.statue_face.reverse  # walk back from the statue
+        else:
+            start, d = rng.choice(border)
+        k = rng.randint(low, n_pick)
+        got = _walk(trial, rng, start, d, k)
+        if got is None:
+            continue
+        turns, end, last, _ = got
+        if trial.char(end) != "#" or end in trial.reserved:
+            continue
+        if room.statue is not None:
+            if (end, last.reverse) not in entries:
+                continue
+            trial.put(end, EMITTER_CHAR[last.reverse])
+            trial.reserved |= {_step(end, last.reverse)}
+            placements = {mid: (q, _diag(b.reverse, a.reverse)) for mid, (q, a, b) in zip(MIRROR_LETTERS, reversed(turns))}
+        else:
+            trial.put(start, EMITTER_CHAR[d])
+            trial.reserved |= {_step(start, d)}
+            trial.put(end, "*")
+            trial.pieces[pos_to_label(end)] = {"crystals": [_target_spec(trial, last)]}
+            trial.reserved |= {_step(end, last.reverse)}
+            placements = {mid: (q, _diag(a, b)) for mid, (q, a, b) in zip(MIRROR_LETTERS, turns)}
+        bare = trial.board()
+        fewest = fewest_mirrors(bare)
+        if fewest is None or fewest < diff.min_bends:
+            continue  # a shortcut: the party wouldn't need the winding route
+        board = trial.board(placements)
+        beam = trace(board)
+        if not _targets_lit(board) or beam_spread(board, beam.cells) < diff.min_spread:
+            continue
+        spare = [c for c in trial.free_floor() if c not in beam.cells and c not in {p for p, _ in placements.values()}]
+        if len(spare) < n_pick - k:
+            raise _Reject("room too crowded")
+        for mid, cell in zip(MIRROR_LETTERS[k:n_pick], rng.sample(spare, n_pick - k)):
+            placements[mid] = (cell, rng.choice(list(Diag)))
+        return trial, placements
+    raise _Reject("no winding route without a shortcut")
+
+
 def _far(a: Pos, b: Pos, room: Room) -> bool:
     return abs(a[0] - b[0]) + abs(a[1] - b[1]) >= (room.width + room.height) // 3
 
@@ -230,10 +394,10 @@ def _good_solutions(lay: _Layout, board0: Board, config: GenConfig, rng: random.
         placements = layouts[key]
         beam = trace(lay.board(placements))
         used = {mid for mid, (p, _) in placements.items() if p in beam.cells}
-        if len(used) >= need:
+        if len(used) >= need and beam_spread(lay.board(placements), beam.cells) >= config.difficulty.min_spread:
             good.append((placements, used))
     if not good:
-        raise _Reject("no solution steers the beam with enough mirrors")
+        raise _Reject("no solution steers the beam with enough mirrors and spread")
     rng.shuffle(good)
     return good
 
@@ -259,7 +423,8 @@ def _scramble(lay: _Layout, solution: dict[str, tuple[Pos, Diag]], used: set[str
              rng: random.Random) -> dict[str, tuple[Pos, Diag]]:
     start = dict(solution)
     keepable = sorted(used - tracks)
-    keep = set(rng.sample(keepable, max(0, min(config.difficulty.keep_in_place, len(used) - 1, len(keepable)))))
+    spare = len(used) - max(1, config.difficulty.min_moved_mirrors)  # leave enough mirrors to move
+    keep = set(rng.sample(keepable, max(0, min(config.difficulty.keep_in_place, spare, len(keepable)))))
     for mid in sorted(start):
         if mid in keep:
             continue
@@ -317,7 +482,7 @@ def _beam_cells_with_dirs(beam) -> list[tuple[Pos, Dir]]:
 
 
 def _construct_solution(lay: _Layout, rng: random.Random, n_pick: int, need: int, targets: int,
-                        rules) -> dict[str, tuple[Pos, Diag]]:
+                        rules, min_spread: float) -> dict[str, tuple[Pos, Diag]]:
     """Build a winning layout directly (used when there are two targets, where random layouts
     almost never light both): put mirrors one at a time on the live beam, each turning it, then
     put the targets where the finished beams meet the outer wall."""
@@ -343,7 +508,7 @@ def _construct_solution(lay: _Layout, rng: random.Random, n_pick: int, need: int
         if len(beam.ends) != targets or len(ends) != targets or len({p for p, _ in ends}) != targets:
             continue
         used = {m for m, (p, _) in placements.items() if p in beam.cells}
-        if len(used) < need:
+        if len(used) < need or beam_spread(lay.board(placements), beam.cells) < min_spread:
             continue
         for pos, d in ends:
             lay.put(pos, "*")
@@ -550,8 +715,8 @@ def _place_platforms(lay: _Layout, solution, count: int, beam_cells, rng: random
             raise _Reject("no place for the platform")
 
 
-def _gaps(lay: _Layout) -> list[list[Pos]]:
-    """Gaps 1–3 squares wide in a wall: straight runs of floor with wall at both ends."""
+def _gaps(lay: _Layout, widest: int = 3) -> list[list[Pos]]:
+    """Gaps 1–`widest` squares wide in a wall: straight runs of floor with wall at both ends."""
     room = lay.room
 
     def inside(p: Pos) -> bool:
@@ -565,10 +730,10 @@ def _gaps(lay: _Layout) -> list[list[Pos]]:
                 if lay.char(p) != "." or not inside(_step(p, d.reverse)) or lay.char(_step(p, d.reverse)) != "#":
                     continue
                 run, q = [p], _step(p, d)
-                while len(run) < 4 and inside(q) and lay.char(q) == ".":
+                while len(run) <= widest and inside(q) and lay.char(q) == ".":
                     run.append(q)
                     q = _step(q, d)
-                if len(run) <= 3 and inside(q) and lay.char(q) == "#":
+                if len(run) <= widest and inside(q) and lay.char(q) == "#":
                     out.append(run)
     return out
 
@@ -608,6 +773,8 @@ def _place_gates(lay: _Layout, start: dict, solution: dict, count: int, rng: ran
             if plates:
                 options.append((len(run), run, plates))
         if not options:
+            options = _gate_split(lay, start, solution, moved, beams, mirror_cells, walk, rng)
+        if not options:
             raise _Reject("no place for a gate")
         narrowest = min(n for n, _, _ in options)
         _, run, plates = rng.choice([o for o in options if o[0] == narrowest])
@@ -618,6 +785,56 @@ def _place_gates(lay: _Layout, start: dict, solution: dict, count: int, rng: ran
         lay.put(plate, "+")
         lay.pieces[pos_to_label(plate)] = {"plate": [{"open_door": gid}]}
         lay.reserved |= {c for r in run for c in _around(r)} | {plate}
+
+
+def _gate_split(lay: _Layout, start: dict, solution: dict, moved: list[str], beams: set, mirror_cells: set,
+                walk: set, rng: random.Random) -> list:
+    """When no gap shuts a moved mirror away on its own: make 1-2 squares of an opening the
+    gate, and close the room's other openings one at a time until, with the gate shut, the
+    party can't reach some moved mirror's start or end square. A closed square the beam crosses
+    becomes a glass window (the beam passes, people don't); the rest become wall. Mirrors can't
+    cross doors (PLAN.md 2), so the mirror must start and end on the far side. Every square must
+    still be reachable once the gate opens. Changes the layout; returns one option or none."""
+    if not moved:
+        return []
+    room = lay.room
+    openings = [o for o in _gaps(lay, widest=8)
+                if not any(c in mirror_cells or c in lay.reserved for c in o)]
+    rng.shuffle(openings)
+
+    def near(c: Pos, region: set) -> bool:
+        return bool(_around(c) & region)
+
+    for o in openings[:8]:
+        subs = [o[k:k + w] for w in (1, 2) for k in range(len(o) - w + 1)]
+        subs = [r for r in subs if not any(c in beams for c in r)]
+        if not subs:
+            continue
+        gate = rng.choice(subs)
+        closed: set[Pos] = set(o) - set(gate)
+        others = [h for h in openings if h is not o]
+        rng.shuffle(others)
+        found = None
+        for h in [None] + others:
+            if h is not None:
+                closed |= set(h)
+            shut = _flood(walk - closed - set(gate), room.entry)
+            cut = [m for m in moved if not near(start[m][0], shut) and not near(solution[m][0], shut)]
+            if cut:
+                found = shut
+                break
+        if found is None:
+            continue
+        reachable = _flood(walk - closed, room.entry)
+        if reachable != walk - closed:
+            continue  # something got sealed off for good
+        plates = [c for c in lay.free_floor() if c in found and c not in beams and c not in closed]
+        if not plates:
+            continue
+        for c in closed:
+            lay.put(c, "=" if c in beams else "#")
+        return [(len(gate), gate, plates)]
+    return []
 
 
 def _place_traps(lay: _Layout, start: dict, solution: dict, count: int, rng: random.Random) -> None:
@@ -653,8 +870,9 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         raise _Reject(str(e)) from None
     lay = _Layout(room)
     p = config.pieces
+    route = p.emitters == 1 and p.targets == 1 and p.splitters == 0  # one beam: build a winding route
     build = p.targets > 1 and room.statue is None  # build the solution, then put the targets at the beam ends
-    sources = _place_sources_and_targets(lay, rng, p.emitters, 0 if build else p.targets)
+    sources = _place_sources_and_targets(lay, rng, 0 if route else p.emitters, 0 if build or route else p.targets)
     _place_splitters(lay, rng, sources, p.splitters)
     _scatter(lay, rng, "o", p.pillars)
     _scatter(lay, rng, "_", p.pits)
@@ -663,8 +881,12 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     n_fixed = p.static_mirrors + p.reflective_walls
     n_pick = p.movable_mirrors + p.track_mirrors + n_fixed
     need = max(config.difficulty.min_mirrors_in_solution + n_fixed, n_fixed + p.track_mirrors)
-    if build:
-        built = _construct_solution(lay, rng, n_pick, need, p.targets, config.rules)
+    if route:
+        lay, built = _route_solution(lay, rng, n_pick, need, config.difficulty, n_fixed)
+        beam = trace(lay.board(built))
+        candidates = [(built, {m for m, (q, _) in built.items() if q in beam.cells})]
+    elif build:
+        built = _construct_solution(lay, rng, n_pick, need, p.targets, config.rules, config.difficulty.min_spread)
         beam = trace(lay.board(built))
         candidates = [(built, {m for m, (q, _) in built.items() if q in beam.cells})]
     else:
@@ -708,7 +930,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         raise _Reject("the start sets off a trap")
 
     try:
-        puzzle = make_puzzle(board, config.rules, name=config.name, seed=seed, max_nodes=PLAN_NODES, goal_max_nodes=GOAL_NODES)
+        puzzle = make_puzzle(board, config.rules, name=config.name, seed=seed, max_nodes=PLAN_NODES, goal_max_nodes=GOAL_NODES, max_layouts=PLAN_LAYOUTS, max_unknown=PLAN_UNKNOWN)
     except NotSolvable:
         raise _Reject("the planner found no plan") from None
     if not puzzle.proven_cheapest:
@@ -719,7 +941,10 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     if puzzle.cost > d.max_actions:
         raise _Reject("too hard")
     puzzle = replace(puzzle, party_size=d.party_size, speed=d.speed)
-    rounds = puzzle.rounds().rounds
+    try:
+        rounds = puzzle.rounds().rounds
+    except ValueError:  # the estimate's PCs can't follow this plan (a gate shut them out)
+        raise _Reject("no combat-rounds estimate") from None
     if rounds < d.min_rounds:
         raise _Reject("too few combat rounds")
     if rounds > d.max_rounds:
@@ -729,6 +954,12 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     on_beam = [m for m in final.mirrors.values() if m.kind in ("movable", "track") and m.pos in end.cells]
     if len(on_beam) < d.min_mirrors_in_solution:
         raise _Reject("the cheapest solution uses too few mirrors")
+    if beam_spread(final, end.cells) < d.min_spread:
+        raise _Reject("the solved beam doesn't spread across the room")
+    if len({a.mirror_id for a in puzzle.plan}) < d.min_moved_mirrors:
+        raise _Reject("the cheapest solution moves too few mirrors")
+    if route and (fewest_mirrors(board) or 0) < d.min_bends:
+        raise _Reject("a shortcut needs fewer mirrors")
     fixed_ids = {m.id for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")} - {m.id for m in board.mirrors.values() if m.pos in {f.pos for f in room.fixed_mirrors}}
     if any(final.mirrors[m].pos not in end.cells for m in fixed_ids):
         raise _Reject("the cheapest solution skips a fixed mirror")

@@ -4,7 +4,7 @@
 const SIDES = ["N", "E", "S", "W"];
 const SHAPES = ["rectangle", "octagon", "partition", "l_shape", "cross", "notched", "two_rooms"];
 
-// One entry per setting: [section, key, label, kind, options]. kind: int | multi | select | bool | pair.
+// One entry per setting: [section, key, label, kind, options]. kind: int | num | multi | select | bool | pair.
 // Settings marked advanced sit in a closed "More" box. The names match the TOML configs (README).
 const FIELDS = [
   ["room", "template", "Room shapes (one is picked per puzzle)", "multi", { choices: SHAPES }],
@@ -44,6 +44,9 @@ const FIELDS = [
   ["difficulty", "min_rounds", "Fewest combat rounds", "int", { min: 1, max: 20, help: "Rounds for the party to carry out the answer, once they know it." }],
   ["difficulty", "max_rounds", "Most combat rounds", "int", { min: 1, max: 20 }],
   ["difficulty", "min_mirrors_in_solution", "Mirrors the answer must use", "int", { min: 1, max: 8 }],
+  ["difficulty", "min_bends", "Fewest mirrors any answer needs", "int", { min: 0, max: 8, help: "No shortcut: however the party places mirrors, the beam needs at least this many to reach the target." }],
+  ["difficulty", "min_moved_mirrors", "Mirrors the party must move", "int", { min: 0, max: 8, help: "Pushed or turned in the cheapest answer." }],
+  ["difficulty", "min_spread", "Beam spread (0–1)", "num", { min: 0, max: 1, step: 0.05, help: "How far the solved beam must reach across the room, both ways. 0.5: at least half the rows and half the columns." }],
   ["difficulty", "min_actions", "Fewest pushes and turns", "int", { min: 0, max: 60, advanced: true }],
   ["difficulty", "max_actions", "Most pushes and turns", "int", { min: 0, max: 60, advanced: true }],
   ["difficulty", "keep_in_place", "Mirrors that start in place", "int", { min: 0, max: 7, advanced: true }],
@@ -83,8 +86,8 @@ function fieldElement(sec, key, label, kind, opt) {
   div.className = "field" + (kind === "multi" && opt.choices.length > 4 ? " wide" : "");
   const help = opt.help ? `<small>${opt.help}</small>` : "";
   let control;
-  if (kind === "int") {
-    control = `<input type="number" id="${id}" min="${opt.min}" max="${opt.max}" step="1" required>`;
+  if (kind === "int" || kind === "num") {
+    control = `<input type="number" id="${id}" min="${opt.min}" max="${opt.max}" step="${opt.step || 1}" required>`;
   } else if (kind === "select") {
     control = `<select id="${id}">${opt.choices.map((c) => `<option>${c}</option>`).join("")}</select>`;
   } else if (kind === "bool") {
@@ -133,7 +136,7 @@ function readForm() {
       raw[sec][key] = $(id).checked;
     } else if (kind === "pair") {
       raw[sec][key] = [Number($(`${id}.0`).value), Number($(`${id}.1`).value)];
-    } else if (kind === "int") {
+    } else if (kind === "int" || kind === "num") {
       raw[sec][key] = Number($(id).value);
     } else {
       raw[sec][key] = $(id).value;
@@ -160,6 +163,19 @@ function startWorker() {
       const out = JSON.parse(msg.json);
       if (out.error) setStatus(out.error, true);
       else show(out);
+    } else if (msg.type === "settings") {
+      const out = JSON.parse(msg.json);
+      if (out.error) {
+        finish();
+        setStatus(out.error, true);
+        return;
+      }
+      setForm(out);
+      if (msg.then) run();
+      else {
+        finish();
+        setStatus("Random settings picked: press Generate, or change them first.");
+      }
     } else if (msg.type === "failed") {
       finish();
       setStatus(msg.message, true);
@@ -172,6 +188,7 @@ function startWorker() {
 
 function idle() {
   $("generate").disabled = !workerReady;
+  for (const b of document.querySelectorAll(".needs-python")) b.disabled = !workerReady;
   $("generate").textContent = "Generate";
   $("cancel").hidden = true;
 }
@@ -186,11 +203,32 @@ function setStatus(text, error = false) {
   $("status").className = error ? "error" : "";
 }
 
-function generate(event) {
-  event.preventDefault();
-  if (!$("settings").reportValidity() || !workerReady) return;
-  const started = Date.now();
+const newSeed = () => ($("seed").value = 1 + Math.floor(Math.random() * 99999));
+
+function busy() {
   $("generate").disabled = true;
+  for (const b of document.querySelectorAll(".needs-python")) b.disabled = true;
+}
+
+function generate(event) {
+  event?.preventDefault();
+  if (!$("settings").reportValidity() || !workerReady) return;
+  run();
+}
+
+// Random settings from the form's current ones (Python picks them, so they are always valid).
+function randomSettings(thenGenerate) {
+  if (!workerReady) return;
+  newSeed();
+  busy();
+  if (thenGenerate) $("cancel").hidden = false;
+  setStatus("Picking random settings…");
+  worker.postMessage({ type: "random", settings: readForm(), seed: Number($("seed").value), then: thenGenerate });
+}
+
+function run() {
+  const started = Date.now();
+  busy();
   $("cancel").hidden = false;
   const tick = () => setStatus(`Generating and solving… ${Math.round((Date.now() - started) / 1000)} s (big rooms with many pieces can take a minute)`);
   tick();
@@ -385,7 +423,13 @@ async function main() {
   };
   load();
   $("preset").addEventListener("change", load);
-  $("random-seed").addEventListener("click", () => ($("seed").value = 1 + Math.floor(Math.random() * 99999)));
+  $("random-seed").addEventListener("click", newSeed);
+  $("seed-generate").addEventListener("click", () => {
+    newSeed();
+    generate();
+  });
+  $("random-settings").addEventListener("click", () => randomSettings(false));
+  $("random-generate").addEventListener("click", () => randomSettings(true));
   $("settings").addEventListener("submit", generate);
   $("cancel").addEventListener("click", cancel);
   $("pdf").addEventListener("click", () => makePdf().catch((e) => setStatus(`PDF failed: ${e}`, true)));

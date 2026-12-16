@@ -65,6 +65,9 @@ class DifficultyConfig:
     speed: int = 6  # squares a PC moves a turn (30 ft)
     min_rounds: int = 1  # rounds for the party to carry out the cheapest plan
     max_rounds: int = 99
+    min_spread: float = 0.5  # share of the room's rows, and of its columns, the solved beam must cross
+    min_bends: int = 4  # no shortcut: the target needs at least this many mirrors, however they are placed
+    min_moved_mirrors: int = 3  # mirrors the party must push or turn
 
 
 @dataclass(frozen=True)
@@ -183,8 +186,17 @@ def validate(c: GenConfig) -> None:
         raise ConfigError(f"[room] too small for its pieces: {needed} pieces need at least {needed * 2} floor squares, the room has about {interior}")
     if rules.beam_crossing not in ("allowed", "forbidden"):
         raise ConfigError(f"[rules] beam_crossing must be 'allowed' or 'forbidden', not {rules.beam_crossing!r}")
+    movable = p.movable_mirrors + p.track_mirrors
+    if isinstance(d.min_bends, int) and d.min_bends > movable:
+        raise ConfigError(f"[difficulty] min_bends ({d.min_bends}) can't be more than the mirrors the party can move ({movable}): fixed mirrors turn the beam for free")
+    if isinstance(d.min_moved_mirrors, int) and d.min_moved_mirrors > p.movable_mirrors + p.track_mirrors:
+        raise ConfigError(f"[difficulty] min_moved_mirrors ({d.min_moved_mirrors}) can't be more than the mirrors the party can move ({p.movable_mirrors + p.track_mirrors})")
+    if isinstance(d.min_spread, bool) or not isinstance(d.min_spread, (int, float)) or not 0 <= d.min_spread <= 1:
+        raise ConfigError(f"[difficulty] min_spread must be a number between 0 and 1, not {d.min_spread!r}")
     for f in fields(DifficultyConfig):
         v = getattr(d, f.name)
+        if f.name == "min_spread":
+            continue
         if not isinstance(v, int) or v < 0:
             raise ConfigError(f"[difficulty] {f.name} must be a whole number >= 0, not {v!r}")
     if d.min_actions > d.max_actions:
