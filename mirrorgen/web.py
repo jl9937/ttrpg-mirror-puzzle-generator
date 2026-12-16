@@ -66,6 +66,10 @@ def random_settings(base: dict, seed: int) -> dict:
     diff = raw.setdefault("difficulty", {})
     party = diff.get("party_size", 4)
     diff["max_rounds"] = max(diff.get("max_rounds", 10), 10)  # a mix of features takes a little longer
+    # random mixes are slow to solve when they must also be long: keep them at the old bar
+    diff["min_rounds"] = min(diff.get("min_rounds", 3), 3)
+    diff["min_actions"] = min(diff.get("min_actions", 8), 8)
+    diff["min_near_misses"] = 0  # too slow with a random mix of features (lures are planted only when asked)
     features = set(rng.sample(FEATURES, rng.randint(1, 2)))
     if not features & {"track", "colour"}:
         features.add(rng.choice(["track", "colour"]))  # every random room gets a mirror on a track or stained glass
