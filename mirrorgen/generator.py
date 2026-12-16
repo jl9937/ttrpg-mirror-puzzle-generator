@@ -216,7 +216,7 @@ def fewest_mirrors(board: Board) -> int | None:
 IDLE_KINDS = (Terrain.PIT, Terrain.GLASS, Terrain.PILLAR)
 
 
-def idle_cells(board: Board, plan) -> list[Pos]:
+def idle_cells(board: Board, plan, kinds=None) -> list[Pos]:
     """Pits, glass walls and pillars that play no part: not on or next to any beam the party
     sees (at the start, after each move of `plan`), not next to a square a mirror stands on along
     the way, and (pillars) not blocking a shortcut, so that removing them would let fewer mirrors
@@ -241,8 +241,10 @@ def idle_cells(board: Board, plan) -> list[Pos]:
     idle = []
     for y in range(board.height):
         for x in range(board.width):
-            if board.terrain[y][x] not in IDLE_KINDS or (x, y) in near:
+            if board.terrain[y][x] not in (kinds or IDLE_KINDS) or (x, y) in near:
                 continue
+            if board.terrain[y][x] in (Terrain.PIT, Terrain.GLASS) and _blocks_a_route(board, (x, y)):
+                continue  # it turns a working route into a near miss
             if board.terrain[y][x] is Terrain.PILLAR and fewest is not None:
                 rows = [list(r) for r in board.terrain]
                 rows[y][x] = Terrain.FLOOR
@@ -251,6 +253,14 @@ def idle_cells(board: Board, plan) -> list[Pos]:
                     continue  # it blocks a shortcut
             idle.append((x, y))
     return idle
+
+
+def _blocks_a_route(board: Board, cell: Pos) -> bool:
+    from mirrorgen.near_miss import real_routes
+
+    rows = [list(r) for r in board.terrain]
+    rows[cell[1]][cell[0]] = Terrain.FLOOR
+    return len(real_routes(replace(board, terrain=tuple(tuple(r) for r in rows)))) > len(real_routes(board))
 
 
 def idle_terrain(p: Puzzle) -> list[Pos]:
@@ -443,12 +453,27 @@ def _scatter_near(lay: _Layout, rng: random.Random, ch: str, count: int, beam_ce
         lay.put(c, ch)
 
 
+def _plant_lures(lay: _Layout, solution: dict, taken: set[Pos], want: int, rng: random.Random, most: int = 6) -> None:
+    """Pits on the last turn of other routes that would work, so they look right until the
+    last mirror has nowhere to stand (near_miss.plant_lures)."""
+    from mirrorgen.near_miss import plant_lures
+
+    openings = {c for o in _gaps(lay, widest=8) for c in o}
+    keep = taken | openings | lay.reserved | {lay.room.entry}
+    keep |= {c for c in _beside({lay.room.entry})}
+    board = lay.board(solution)
+    for c in plant_lures(board, keep, want, rng, most):
+        if lay.char(c) == ".":
+            lay.put(c, "_")
+
+
 def _move_idle_pillars(lay: _Layout, start: dict, solution: dict, rng: random.Random) -> None:
     """Move each pillar that plays no part (idle_cells, before the plan is known) to a square
     beside the start or solved beam, off both beams and the mirrors."""
     board = lay.board(start)
     solved = lay.board(solution)
-    idle = set(idle_cells(board, [])) & set(idle_cells(solved, []))
+    only = (Terrain.PILLAR,)
+    idle = set(idle_cells(board, [], only)) & set(idle_cells(solved, [], only))
     pillars = [c for c in idle if lay.char(c) == "o"]
     if not pillars:
         return
@@ -997,6 +1022,8 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     taken = {q for q, _ in solution.values()}
     _scatter_near(lay, rng, "_", p.pits, solved_cells, taken)
     _scatter_near(lay, rng, "=", p.glass, solved_cells, taken)
+    if route and config.difficulty.min_near_misses:
+        _plant_lures(lay, solution, taken, config.difficulty.min_near_misses, rng, most=2 if p.gates else 6)
 
     start = _scramble(lay, solution, used, tracks, config, rng)
     for mid in sorted(tracks):
@@ -1043,6 +1070,12 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         raise _Reject("the cheapest solution uses too few mirrors")
     if beam_spread(final, end.cells) < d.min_spread:
         raise _Reject("the solved beam doesn't spread across the room")
+    if d.min_near_misses:
+        from mirrorgen.near_miss import deception_score
+
+        score = deception_score(puzzle.board)
+        if score is not None and score < d.min_near_misses:
+            raise _Reject("too few near misses")
     if idle_terrain(puzzle):
         raise _Reject("a pit, glass wall or pillar plays no part")
     if len({a.mirror_id for a in puzzle.plan}) < d.min_moved_mirrors:

@@ -49,3 +49,4 @@ max_rounds = 5              # (a benchmark: they also have to work it out and fi
 min_spread = 0.5            # the solved beam crosses at least this share of the room's rows, and of its columns
 min_bends = 4               # no shortcut: the target needs at least this many mirrors, however they are placed
 min_moved_mirrors = 3       # mirrors the party must push or turn
+min_near_misses = 2        # first moves that lead to a route that almost works

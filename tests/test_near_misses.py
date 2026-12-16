@@ -1,0 +1,113 @@
+"""Near misses: mirror layouts that look right until the end, then fail (review 2026-12-16:
+"there should be several 'almost' solutions ... quite different in their initial steps").
+
+A near miss is counted once per first bend (the square of the first mirror and the way it
+sends the beam), so variations of the same idea count once. First bends that lead to a real
+solution are not near misses.
+"""
+
+from mirrorgen.board import parse_ascii
+from mirrorgen.geometry import Dir, label_to_pos
+from mirrorgen.near_miss import deception_score, near_misses
+
+c = label_to_pos
+
+# The beam fires east along row 3; the target is in the bottom wall at E6. One mirror.
+ROOM = [
+    "#########",
+    "#@......#",
+    ">.......#",
+    "#.....A.#",
+    "#.......#",
+    "####*####",
+]
+
+
+def board(rows=ROOM, faces="S", extra=None):
+    pieces = {"A": {"facing": "NE"}, "E6": {"crystals": [{"role": "target", "faces": faces}]}, **(extra or {})}
+    return parse_ascii("\n".join(rows), pieces)
+
+
+def test_turning_down_next_to_the_target_just_misses():
+    found = {(m.first, m.turn, m.kind) for m in near_misses(board())}
+    # turning south at D3 or F3 ends the beam at D5 or F5, 2 squares from the target
+    assert found == {(c(x), Dir.S, "misses") for x in ("D3", "F3")}
+    assert deception_score(board()) == 2  # D3 and F3 are not neighbours
+
+
+def test_the_real_first_bend_is_not_a_near_miss():
+    assert c("E3") not in {m.first for m in near_misses(board())}
+
+
+def test_arriving_on_the_wrong_side():
+    # a target lit only from below can't be lit from above
+    found = {(m.first, m.kind) for m in near_misses(board(faces="N"))}
+    assert (c("E3"), "wrong side") in found
+
+
+def test_a_route_one_mirror_too_long():
+    rows = ["#########", "#@......#", ">.......#", "#.......#", "*......A#", "#########"]
+    b = parse_ascii("\n".join(rows), {"A": {"facing": "NE"}, "A5": {"crystals": [{"role": "target", "faces": "W"}]}})
+    misses = near_misses(b)
+    # down and back west reaches the target, but that takes two mirrors and the room has one
+    assert {m.first for m in misses if m.kind == "one short"} == {c(x + "3") for x in "BCDEFGH"}
+
+
+def test_the_mirror_would_have_to_stand_in_a_pit():
+    rows = list(ROOM)
+    rows[2] = ">..._...#"  # a pit at E3, where the one mirror would have to go
+    found = {(m.first, m.kind) for m in near_misses(board(rows))}
+    assert (c("E3"), "no stand") in found
+
+
+def test_rooms_with_two_beams_have_no_score():
+    rows = ["#########", "#@......#", ">.......#", "#.......#", ">......A#", "####*####"]
+    b = parse_ascii("\n".join(rows), {"A": {"facing": "NE"}, "E6": {"crystals": [{"role": "target", "faces": "S"}]}})
+    assert deception_score(b) is None
+
+
+def test_a_bend_the_party_cannot_push_a_mirror_into_is_a_near_miss():
+    rows = list(ROOM)
+    rows[3], rows[4] = "#.......#", "#......A#"  # A is stuck in the corner at H5
+    found = {(m.first, m.turn, m.kind) for m in near_misses(board(rows))}
+    assert (c("E3"), Dir.S, "can't push") in found
+
+
+def test_a_mirror_that_can_be_pushed_there_is_a_real_solution():
+    assert c("E3") not in {m.first for m in near_misses(board())}
+
+
+# --- turning other routes into near misses ------------------------------------------------
+
+from mirrorgen.near_miss import plant_lures, real_routes
+
+
+def test_real_routes_lists_each_working_first_bend_with_its_turns():
+    routes = real_routes(board())
+    assert routes == {(c("E3"), Dir.S): [c("E3")]}
+
+
+def test_a_pit_on_the_last_turn_of_another_route_makes_it_a_near_miss():
+    # a wide room: many first bends work with two mirrors
+    rows = ["##########", "#@.......#", ">........#", "#........#", "#.....AB.#", "#........#", "#####*####"]
+    b = parse_ascii("\n".join(rows), {"A": {"facing": "NE"}, "B": {"facing": "NE"},
+                                      "F7": {"crystals": [{"role": "target", "faces": "S"}]}})
+    keep = {c("F3")}  # the real solution's mirror squares stay clear
+    before = deception_score(b)
+    pits = plant_lures(b, keep, want=3, rng=__import__("random").Random(1))
+    rows2 = [list(r) for r in rows]
+    for x, y in pits:
+        assert (x, y) not in keep
+        rows2[y][x] = "_"
+    after = parse_ascii("\n".join("".join(r) for r in rows2), {"A": {"facing": "NE"}, "B": {"facing": "NE"},
+                                                                "F7": {"crystals": [{"role": "target", "faces": "S"}]}})
+    assert (c("F3"), Dir.S) in real_routes(after)  # still solvable the intended way
+    assert deception_score(after) >= min(before + len(pits), 3)
+
+
+def test_neighbouring_bends_that_fail_the_same_way_are_one_idea():
+    rows = ["#########", "#@......#", ">.......#", "#.......#", "*.....A.#", "#########"]
+    b = parse_ascii("\n".join(rows), {"A": {"facing": "NE"}, "A5": {"crystals": [{"role": "target", "faces": "W"}]}})
+    # turning south anywhere along row 3 is "one short": one idea; turning north fails another way
+    assert sum(1 for m in near_misses(b) if m.kind == "one short") == 7
+    assert deception_score(b) <= 2

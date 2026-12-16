@@ -272,6 +272,7 @@ def test_default_spread_and_a_spread_room():
         assert beam_spread(final, trace(final).cells) >= 0.6
 
 
+@pytest.mark.slow
 def test_same_seed_same_puzzle_and_different_seed_different_puzzle():
     a = generate(FAST, 11)
     assert to_json(a) == to_json(generate(FAST, 11))

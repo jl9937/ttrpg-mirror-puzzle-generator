@@ -68,6 +68,7 @@ class DifficultyConfig:
     min_spread: float = 0.5  # share of the room's rows, and of its columns, the solved beam must cross
     min_bends: int = 4  # no shortcut: the target needs at least this many mirrors, however they are placed
     min_moved_mirrors: int = 3  # mirrors the party must push or turn
+    min_near_misses: int = 3  # first moves that lead to a route that almost works (one beam, one target)
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,230 @@
+"""Near misses: mirror placements that look right until the last step, then fail.
+
+Puzzles are better when several plausible routes almost work (review 2026-12-16). A near miss
+is counted once per first bend: the square where the first movable mirror turns the beam, and
+the way it turns it. A first bend that can lead to a real solution is not a near miss.
+
+This looks at placements only, as fewest_mirrors does: where mirrors could stand, not whether
+the party can push them there, except for the first kind. Kinds, best first:
+- "can't push": it would work, but no mirror can be pushed to one of the squares it needs
+  (each mirror on its own, from its start; a lower bound, as in the planner);
+- "one short": lighting the target this way needs one mirror more than the room has;
+- "wrong side": the beam reaches the target, but on a side that doesn't light it;
+- "no stand": it would work, but a mirror would have to stand on a pit or glass wall;
+- "misses": the beam ends against something at most 2 squares from the target.
+"""
+
+from collections import deque
+from dataclasses import dataclass
+
+from mirrorgen.beam import reflect
+from mirrorgen.board import Board, Terrain
+from mirrorgen.geometry import Dir, Pos
+from mirrorgen.pushing import PushMap
+
+KINDS = ("can't push", "one short", "wrong side", "no stand", "misses")
+MISS_DISTANCE = 2
+
+
+@dataclass(frozen=True)
+class NearMiss:
+    first: Pos
+    turn: Dir
+    kind: str
+
+
+def _setup(board: Board):
+    targets = [c for c in board.crystals if c.role == "target"]
+    if len(board.emitters) != 1 or len(targets) != 1:
+        return None
+    board = board.apply_plates(frozenset(pl.id for pl in board.plates))
+    n = sum(1 for m in board.mirrors.values() if m.kind not in ("static", "reflective_wall"))
+    return board, targets[0], n
+
+
+def _search(board: Board, target, start: Pos, d0: Dir, stands: set):
+    """0-1 search from a mirror at `start` sending the beam `d0` (cost 1). Returns the cheapest
+    cost to light the target, to reach it on a wrong side, and to end the beam near it."""
+    fixed = {m.pos: m.facing for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")}
+    blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
+    raised = board.raised_platforms
+    others = set(board.crystals_at) | set(board.emitter_at)
+    best = {"lit": None, "wrong side": None, "misses": None, "turns": None}
+    parent = {}
+
+    def note(k, cost):
+        if best[k] is None or cost < best[k]:
+            best[k] = cost
+
+    dist = {(start, d0): 1}
+    queue = deque([(1, start, d0)])
+    tx, ty = target.pos
+    while queue:
+        cost, pos, d = queue.popleft()
+        if dist.get((pos, d)) != cost:
+            continue
+        p = (pos[0] + d.dx, pos[1] + d.dy)
+        if p == target.pos:
+            k = "lit" if d in target.faces else "wrong side"
+            if k == "lit" and (best["lit"] is None or cost < best["lit"]):
+                turns, s_ = [], (pos, d)
+                while s_ is not None:
+                    prev = parent.get(s_)
+                    if prev is None or prev[1] != s_[1]:
+                        turns.append(s_[0])
+                    s_ = prev
+                best["turns"] = turns[::-1]
+            note(k, cost)
+            continue
+        if not board.in_bounds(p) or p in others or board.terrain_at(p) in blocked or p in raised:
+            if abs(pos[0] - tx) + abs(pos[1] - ty) <= MISS_DISTANCE:
+                note("misses", cost)
+            continue
+        moves = []
+        if p in fixed:
+            out = reflect(fixed[p], d)
+            if out is not None:
+                moves.append((cost, out))
+        else:
+            moves.append((cost, d))
+            if stands(p) and p not in board.splitter_at:
+                moves += [(cost + 1, d.cw), (cost + 1, d.ccw)]
+        for c, nd in moves:
+            if c < dist.get((p, nd), 99):
+                dist[(p, nd)] = c
+                parent[(p, nd)] = (pos, d)
+                (queue.appendleft if c == cost else queue.append)((c, p, nd))
+    return best
+
+
+def near_misses(board: Board, pushing: bool = True) -> list[NearMiss]:
+    got = _setup(board)
+    if got is None:
+        return []
+    board, target, n = got
+    floor_kinds = {Terrain.FLOOR, Terrain.PLATE}
+    loose_kinds = floor_kinds | {Terrain.PIT, Terrain.GLASS}
+    if pushing:
+        pm = PushMap(board, allow_pull=False)
+        reach = {q for m in board.mirrors.values() if m.kind not in ("static", "reflective_wall") for q in pm.distances(m)}
+    else:  # placements only: anywhere a mirror can stand
+        reach = {(x, y) for y in range(board.height) for x in range(board.width)}
+
+    def floor(q):
+        return board.terrain_at(q) in floor_kinds
+
+    def loose(q):
+        return board.terrain_at(q) in loose_kinds
+
+    def pushable(q):
+        return q in reach and floor(q)
+
+    fixed = {m.pos for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")}
+    found = []
+    e = board.emitters[0]
+    p = (e.pos[0] + e.dir.dx, e.pos[1] + e.dir.dy)
+    blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
+    while board.in_bounds(p) and board.terrain_at(p) not in blocked and p not in fixed \
+            and p not in board.crystals_at and p not in board.raised_platforms:
+        t = board.terrain_at(p)
+        for turn in (e.dir.cw, e.dir.ccw):
+            kind = None
+            if t in floor_kinds:
+                best = _search(board, target, p, turn, floor)
+                if best["lit"] is not None and best["lit"] <= n:
+                    pushed = _search(board, target, p, turn, pushable) if p in reach else {"lit": None}
+                    if pushed["lit"] is not None and pushed["lit"] <= n:
+                        continue  # a real solution starts this way
+                    found.append(NearMiss(p, turn, "can't push"))
+                    continue
+                if best["lit"] == n + 1:
+                    kind = "one short"
+                elif best["wrong side"] is not None and best["wrong side"] <= n:
+                    kind = "wrong side"
+            if kind is None:
+                lb = _search(board, target, p, turn, loose)
+                if lb["lit"] is not None and lb["lit"] <= n:
+                    kind = "no stand"
+                elif t in floor_kinds and best["misses"] is not None and best["misses"] <= n:
+                    kind = "misses"
+            if kind:
+                found.append(NearMiss(p, turn, kind))
+        p = (p[0] + e.dir.dx, p[1] + e.dir.dy)
+    return found
+
+
+def deception_score(board: Board, pushing: bool = True) -> int | None:
+    """How many different ideas (see `ideas`) lead to a near miss; None for rooms with more
+    than one beam source or target."""
+    if _setup(board) is None:
+        return None
+    return len(ideas(near_misses(board, pushing)))
+
+
+def ideas(misses: list[NearMiss]) -> list[list[NearMiss]]:
+    """Near misses grouped into different ideas: neighbouring first bends that turn the same way
+    and fail the same way are one idea ("turn east anywhere in column R")."""
+    groups: list[list[NearMiss]] = []
+    for m in misses:
+        for g in groups:
+            last = g[-1]
+            if last.turn == m.turn and last.kind == m.kind and abs(last.first[0] - m.first[0]) + abs(last.first[1] - m.first[1]) == 1:
+                g.append(m)
+                break
+        else:
+            groups.append([m])
+    return groups
+
+
+def _first_bends(board: Board):
+    e = board.emitters[0]
+    blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
+    fixed = {m.pos for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")}
+    p = (e.pos[0] + e.dir.dx, e.pos[1] + e.dir.dy)
+    while board.in_bounds(p) and board.terrain_at(p) not in blocked and p not in fixed \
+            and p not in board.crystals_at and p not in board.raised_platforms:
+        if board.terrain_at(p) in (Terrain.FLOOR, Terrain.PLATE):
+            for turn in (e.dir.cw, e.dir.ccw):
+                yield p, turn
+        p = (p[0] + e.dir.dx, p[1] + e.dir.dy)
+
+
+def real_routes(board: Board) -> dict:
+    """First bends that can light the target with the room's mirrors (placements only), each
+    with the squares where its cheapest route turns, first bend first."""
+    got = _setup(board)
+    if got is None:
+        return {}
+    board, target, n = got
+
+    def floor(q):
+        return board.terrain_at(q) in (Terrain.FLOOR, Terrain.PLATE)
+
+    out = {}
+    for p, turn in _first_bends(board):
+        best = _search(board, target, p, turn, floor)
+        if best["lit"] is not None and best["lit"] <= n:
+            out[(p, turn)] = best["turns"]
+    return out
+
+
+def plant_lures(board: Board, keep: set, want: int, rng, most: int = 6) -> list[Pos]:
+    """Pits that turn other working routes into near misses: each goes on the last turn of
+    another first bend's cheapest route (never on a square in `keep`, the real solution's
+    mirror squares), so that route looks right until its last mirror has nowhere to stand.
+    Stops when the room has `want` near misses, or after `most` pits. Returns the pits."""
+    from dataclasses import replace
+
+    pits: list[Pos] = []
+    keep_first = {q for q in keep}
+    while len(pits) < most and deception_score(board, pushing=False) < want:
+        routes = [(fb, t) for fb, t in real_routes(board).items() if fb[0] not in keep_first and t[-1] not in keep]
+        rng.shuffle(routes)
+        if not routes:
+            break
+        pit = routes[0][1][-1]
+        rows = [list(r) for r in board.terrain]
+        rows[pit[1]][pit[0]] = Terrain.PIT
+        board = replace(board, terrain=tuple(tuple(r) for r in rows))
+        pits.append(pit)
+    return pits

@@ -145,6 +145,7 @@ def test_bad_round_settings(difficulty, words):
         cfg(difficulty=difficulty)
 
 
+@pytest.mark.slow
 def test_generator_keeps_rounds_in_range():
     from mirrorgen.generator import generate
 
