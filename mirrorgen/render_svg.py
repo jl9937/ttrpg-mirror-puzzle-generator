@@ -296,6 +296,37 @@ def _others(board: Board, out: list[str]) -> None:
     # Enemies are not drawn: the GM notes say where they start.
 
 
+def plate_numbers(board: Board) -> dict[str, int]:
+    """Each pressure plate's number on the map, the key and the GM notes."""
+    return {pl.id: i + 1 for i, pl in enumerate(board.plates)}
+
+
+def plate_summary(board: Board, plate) -> str:
+    """What a plate does, short enough for the key."""
+    parts = []
+    for e in plate.effects:
+        if e.kind == "rotate_mirror":
+            parts.append(f"turns fixed mirror {e.target}")
+        elif e.kind == "open_door":
+            parts.append(f"opens the {e.target}" if e.target.startswith("gate") else f"opens the {e.target} door")
+        elif e.kind == "raise_platform":
+            parts.append(f"raises the platform at {e.target}")
+        elif e.kind == "lower_platform":
+            parts.append(f"lowers the platform at {e.target}")
+    return " and ".join(parts) or "does nothing"
+
+
+def _plate_label(pos: Pos, n: int) -> str:
+    x, y = _xy(pos)
+    return f'<text class="plate-number" x="{_n(x + 4)}" y="{_n(y + 11)}" font-family="sans-serif" font-size="9" font-weight="bold">{n}</text>'
+
+
+def _plate_numbers(board: Board, out: list[str]) -> None:
+    numbers = plate_numbers(board)
+    for pl in board.plates:
+        out.append(_plate_label(pl.pos, numbers[pl.id]))
+
+
 def _held(board: Board, held: frozenset[str], out: list[str]) -> None:
     """A creature standing on each held pressure plate."""
     for pl in board.plates:
@@ -362,10 +393,14 @@ def _legend_entries(board: Board, beam: BeamResult, dash: dict[str, str], held: 
     if board.splitters:
         entries.append((_splitter_svg(o, "/"), "Beam splitter"))
     simple = [(Terrain.PIT, "Pit (beam passes over)"),
-              (Terrain.GLASS, "Glass wall (beam passes)"), (Terrain.PLATE, "Pressure plate")]
+              (Terrain.GLASS, "Glass wall (beam passes)")]
     for t, label in simple:
         if t in terrain:
             entries.append((_cell_svg(t, o), label))
+    numbers = plate_numbers(board)
+    for pl in board.plates:
+        entries.append((_cell_svg(Terrain.PLATE, o) + _plate_label(o, numbers[pl.id]),
+                        f"Plate {numbers[pl.id]}: {plate_summary(board, pl)}"))
     for colour in sorted(set(board.filters.values())):
         entries.append((_cell_svg(Terrain.FILTER, o, colour=colour), f"Stained glass: the beam turns {colour}"))
     if Terrain.PLATFORM in terrain:
@@ -426,6 +461,7 @@ def svg_map(board: Board, beam: BeamResult | None = None, *, ghosts: dict[str, P
     _emitters(board, out)
     _others(board, out)
     _held(board, held, out)
+    _plate_numbers(board, out)
     for mid, pos in sorted((ghosts or {}).items()):
         m0 = (start or board).mirrors[mid]
         _mirror(board, type(m0)(m0.id, pos, m0.facing, m0.kind, m0.track), out, cls="ghost")

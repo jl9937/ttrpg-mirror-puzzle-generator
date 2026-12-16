@@ -229,7 +229,11 @@ def safest_order(board: Board, plan: list[Action], rules: Rules | None = None, p
         if waiting:
             msg = f"If {x} is moved before {' and '.join(waiting)} {'is' if len(waiting) == 1 else 'are'} in place, the beam hits the trap at {_trap_labels(first)}."
         else:
-            msg = f"Doing step {first.step} ({describe(first.action)}) at that point sets off the trap at {_trap_labels(first)}."
+            # name the moves, not a step number: the number would be from this other order, not the listed one
+            done = [describe(s.action) for s in other_steps[: first.step - 1]]
+            when = "first" if not done else "straight after " + "; ".join(done[-2:]) + (" (and earlier moves)" if len(done) > 2 else "")
+            act = describe(first.action)
+            msg = f"{act[0].upper() + act[1:]} {when} sets off the trap at {_trap_labels(first)}."
         if msg not in report.dangers:
             report.dangers.append(msg)
         if len(report.dangers) >= 5:

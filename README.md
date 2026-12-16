@@ -50,7 +50,10 @@ room when:
 
 - a shortcut exists: the target can be lit with fewer than `min_bends` mirrors (default 4), wherever they are placed;
 - the cheapest solution pushes or turns fewer than `min_moved_mirrors` mirrors (default 3);
-- the solved beam crosses less than `min_spread` of the room's rows, or of its columns (default 0.5).
+- the solved beam crosses less than `min_spread` of the room's rows, or of its columns (default 0.5);
+- a pit, glass wall or pillar plays no part: it is not on or beside a beam the party sees, not beside a square a mirror is pushed through, and (pillars) doesn't block a shortcut. Pits and glass are placed beside the solved beam, and idle pillars are moved there.
+
+Pressure plates are numbered on the map, and the key and the GM notes say what each one does.
 
 A gate needs part of the room that the party can only reach through it. If the
 room has none, the generator closes other openings: with wall, or with a glass

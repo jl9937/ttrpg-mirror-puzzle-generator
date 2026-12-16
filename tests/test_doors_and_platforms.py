@@ -141,3 +141,28 @@ def test_notes_and_map_show_a_mirror_lost_in_a_pit():
     assert "Mirror A falls into the pit at C4 and is lost" in notes
     assert "pushed into a pit falls in" in notes
     assert 'class="mirror fallen"' in svg_map(p.final_board())
+
+
+# ---- numbered plates (review 2026-12-16: "how do I know what the two pressure plates do?") ----
+
+def test_plates_are_numbered_on_the_map_and_the_key_says_what_each_does():
+    board = parse_ascii("\n".join([
+        "#####%##",
+        "#@.....#",
+        "#+..&..#",
+        "#+.....#",
+        "########",
+    ]), {"B3": {"plate": [{"lower_platform": "E3"}]}, "B4": {"plate": [{"open_door": "gate"}]}, "doors": {"gate": ["F1"]}})
+    svg = svg_map(board)
+    assert svg.count('class="plate-number"') == 2  # on the map (key symbols drop their classes)
+    assert "Plate 1: lowers the platform at E3" in svg
+    assert "Plate 2: opens the gate" in svg
+    assert "Pressure plate<" not in svg  # no unnumbered key entry
+
+
+@pytest.mark.parametrize("seed", [1])
+def test_gm_notes_use_the_plate_numbers(seed):
+    p = generate(feat(pieces={"platforms": 1}, rules={"max_players_on_plates": 1}), seed)
+    notes = gm_notes(p)
+    assert "Pressure plate 1 at" in notes
+    assert "plate 1 at" in notes.split("## Solution")[1]

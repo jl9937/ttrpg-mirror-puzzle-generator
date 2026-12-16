@@ -10,7 +10,7 @@ from mirrorgen.beam import trace
 from mirrorgen.board import Terrain, parse_ascii
 from mirrorgen.cli import main
 from mirrorgen.config import ConfigError, GenConfig, load_config, parse_config
-from mirrorgen.generator import GenerationFailed, beam_spread, fewest_mirrors, generate
+from mirrorgen.generator import GenerationFailed, beam_spread, fewest_mirrors, generate, idle_cells, idle_terrain
 from mirrorgen.geometry import Diag
 from mirrorgen.plancheck import check_plan
 from mirrorgen.puzzle_io import to_json
@@ -240,6 +240,29 @@ def test_fewest_mirrors(rows, pieces, n):
     assert fewest_mirrors(parse_ascii("\n".join(rows), pieces)) == n
 
 
+IDLE_ROOM = [
+    "##########",
+    "#@.......#",
+    ">.A.....o#",
+    "#........#",
+    "#.....o..#",
+    "#........#",
+    "#_......=#",
+    "##*#######",
+]
+IDLE_PIECES = {"A": {"facing": "SW"}, "C8": {"crystals": [{"role": "target", "faces": "S"}]}}
+
+
+def test_idle_terrain_is_what_no_beam_or_push_comes_near():
+    board = parse_ascii("\n".join(IDLE_ROOM), IDLE_PIECES)
+    # the beam runs B3-C3, turns at A (C3) and runs down column C to the target: the pit at B7
+    # is next to it; the pillars at I3 and G5 and the glass at I7 are nowhere near
+    assert set(idle_cells(board, [])) == {(8, 2), (6, 4), (8, 6)}
+    # a mirror pushed along row 5 brings the pillar at G5 into play
+    moved = board.with_mirror("A", pos=(5, 4))
+    assert set(idle_cells(moved, [])) >= {(8, 6)}
+
+
 def test_default_spread_and_a_spread_room():
     assert load_config(DEFAULT).difficulty.min_spread == 0.5
     config = replace(FAST, difficulty=replace(FAST.difficulty, min_spread=0.6))
@@ -290,6 +313,8 @@ def check_invariants(p, config: GenConfig):
         assert fewest_mirrors(board) >= d.min_bends
     # the party has to push or turn several mirrors, not one or two
     assert len({a.mirror_id for a in p.plan}) >= d.min_moved_mirrors
+    # every pit, glass wall and pillar plays a part (review 2026-12-16: "fun terrain but nothing done with it")
+    assert not idle_terrain(p)
     # a locked exit: every target opens the same door, which is not the entry door.
     # An open room: no target opens anything.
     entry_door = next(did for did, cells in board.doors.items() if any(abs(board.entry[0] - x) + abs(board.entry[1] - y) == 1 for x, y in cells))

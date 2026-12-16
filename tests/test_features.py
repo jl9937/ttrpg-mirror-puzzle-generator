@@ -99,7 +99,7 @@ def test_a_pressure_plate_turns_a_static_mirror_into_place():
     assert p.plates_held == frozenset({plate.id})
     _, end = solved(p)
     assert plate.pos not in end.cells
-    assert "must stand on the plate" in gm_notes(p)
+    assert "must stand on plate 1 at" in gm_notes(p)
 
 
 @pytest.mark.parametrize("seed", [1, 2])
@@ -197,7 +197,7 @@ def test_gm_notes_and_maps_explain_every_feature():
     b = p.board
     plate = b.plates[0]
     static = next(m for m in b.mirrors.values() if m.kind == "static")
-    assert f"Pressure plate at " in notes and f"fixed mirror {static.id} turns" in notes
+    assert "Pressure plate 1 at " in notes and f"fixed mirror {static.id} turns" in notes
     for pos, colour in b.filters.items():
         assert f"{colour.capitalize()} stained glass at " in notes
     track = next(m for m in b.mirrors.values() if m.kind == "track")

@@ -213,6 +213,51 @@ def fewest_mirrors(board: Board) -> int | None:
     return None
 
 
+IDLE_KINDS = (Terrain.PIT, Terrain.GLASS, Terrain.PILLAR)
+
+
+def idle_cells(board: Board, plan) -> list[Pos]:
+    """Pits, glass walls and pillars that play no part: not on or next to any beam the party
+    sees (at the start, after each move of `plan`), not next to a square a mirror stands on along
+    the way, and (pillars) not blocking a shortcut, so that removing them would let fewer mirrors
+    light the target."""
+    from mirrorgen.safety import _apply
+
+    busy: set[Pos] = set()
+
+    def note(b: Board) -> None:
+        beam = trace(b)
+        busy.update(beam.cells)
+        busy.update(p for p, _ in beam.ends)
+        busy.update(m.pos for m in b.mirrors.values())
+
+    b, pusher = board, board.entry
+    note(b)
+    for a in plan:
+        b, pusher = _apply(b, a, pusher)
+        note(b)
+    near = {(x + dx, y + dy) for x, y in busy for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))}
+    fewest = fewest_mirrors(board)
+    idle = []
+    for y in range(board.height):
+        for x in range(board.width):
+            if board.terrain[y][x] not in IDLE_KINDS or (x, y) in near:
+                continue
+            if board.terrain[y][x] is Terrain.PILLAR and fewest is not None:
+                rows = [list(r) for r in board.terrain]
+                rows[y][x] = Terrain.FLOOR
+                without = fewest_mirrors(replace(board, terrain=tuple(tuple(r) for r in rows)))
+                if without is not None and without < fewest:
+                    continue  # it blocks a shortcut
+            idle.append((x, y))
+    return idle
+
+
+def idle_terrain(p: Puzzle) -> list[Pos]:
+    """idle_cells for a puzzle, with the plates its solution holds down."""
+    return idle_cells(p.board.apply_plates(p.plates_held), p.plan)
+
+
 BEAM_PASSES = set(".@_=+")  # floor, entry, pit, glass, plate
 ROUTE_TRIES = 300
 
@@ -375,6 +420,45 @@ def _scatter(lay: _Layout, rng: random.Random, ch: str, count: int) -> None:
         raise _Reject("room too crowded")
     for p in rng.sample(cells, count):
         lay.put(p, ch)
+
+
+def _beside(cells: set[Pos]) -> set[Pos]:
+    return {(x + dx, y + dy) for x, y in cells for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))}
+
+
+def _scatter_near(lay: _Layout, rng: random.Random, ch: str, count: int, beam_cells: set[Pos], taken: set[Pos]) -> None:
+    """Put `count` pits or glass walls on or beside the solved beam (off the mirrors), so they
+    are in the party's way; anywhere free if there isn't room near it."""
+    if not count:
+        return
+    openings = {c for o in _gaps(lay, widest=8) for c in o}  # leave the ways between parts of the room open
+    free = [c for c in lay.free_floor() if c not in taken and c not in openings]
+    near = [c for c in free if c in beam_cells or c in _beside(beam_cells)]
+    picks = rng.sample(near, min(count, len(near)))
+    rest = [c for c in free if c not in picks]
+    if len(picks) + len(rest) < count:
+        raise _Reject("room too crowded")
+    picks += rng.sample(rest, count - len(picks))
+    for c in picks:
+        lay.put(c, ch)
+
+
+def _move_idle_pillars(lay: _Layout, start: dict, solution: dict, rng: random.Random) -> None:
+    """Move each pillar that plays no part (idle_cells, before the plan is known) to a square
+    beside the start or solved beam, off both beams and the mirrors."""
+    board = lay.board(start)
+    solved = lay.board(solution)
+    idle = set(idle_cells(board, [])) & set(idle_cells(solved, []))
+    pillars = [c for c in idle if lay.char(c) == "o"]
+    if not pillars:
+        return
+    beams = set(trace(board).cells) | set(trace(solved).cells)
+    mirrors = {q for q, _ in start.values()} | {q for q, _ in solution.values()}
+    spots = [c for c in lay.free_floor() if c in _beside(beams) and c not in beams and c not in mirrors]
+    rng.shuffle(spots)
+    for old, new in zip(pillars, spots):
+        lay.put(old, ".")
+        lay.put(new, "o")
 
 
 # --- solution and scramble -----------------------------------------------------------------
@@ -875,8 +959,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     sources = _place_sources_and_targets(lay, rng, 0 if route else p.emitters, 0 if build or route else p.targets)
     _place_splitters(lay, rng, sources, p.splitters)
     _scatter(lay, rng, "o", p.pillars)
-    _scatter(lay, rng, "_", p.pits)
-    _scatter(lay, rng, "=", p.glass)
+    # pits and glass come later, near the solved beam, where they get in the way
 
     n_fixed = p.static_mirrors + p.reflective_walls
     n_pick = p.movable_mirrors + p.track_mirrors + n_fixed
@@ -911,10 +994,14 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     tracks = {rename[m] for m in tracks}
     _place_filters(lay, solution, p.filters, solved_cells, rng)
     _place_platforms(lay, solution, p.platforms, solved_cells, rng)
+    taken = {q for q, _ in solution.values()}
+    _scatter_near(lay, rng, "_", p.pits, solved_cells, taken)
+    _scatter_near(lay, rng, "=", p.glass, solved_cells, taken)
 
     start = _scramble(lay, solution, used, tracks, config, rng)
     for mid in sorted(tracks):
         lay.specs[mid] = {"kind": "track", "track": [pos_to_label(c) for c in _track(lay, start[mid][0], solution[mid][0], rng)]}
+    _move_idle_pillars(lay, start, solution, rng)
 
     beam = trace(lay.board(start))
     if beam.lit:
@@ -956,6 +1043,8 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         raise _Reject("the cheapest solution uses too few mirrors")
     if beam_spread(final, end.cells) < d.min_spread:
         raise _Reject("the solved beam doesn't spread across the room")
+    if idle_terrain(puzzle):
+        raise _Reject("a pit, glass wall or pillar plays no part")
     if len({a.mirror_id for a in puzzle.plan}) < d.min_moved_mirrors:
         raise _Reject("the cheapest solution moves too few mirrors")
     if route and (fewest_mirrors(board) or 0) < d.min_bends:

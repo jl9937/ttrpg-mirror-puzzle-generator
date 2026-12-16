@@ -509,6 +509,12 @@ Added 2026-12-16, after reviewing generated puzzles ("the laser barely covers an
 - `min_spread` (default 0.5): the solved beam crosses at least this share of the room's rows, and of its columns.
 A gate can also come from closing the room's other openings (wall, or a glass window where a beam passes) until the gate shuts off a mirror the plan moves; every square must be reachable once the gate opens. Mirrors can't cross door squares, so that mirror starts and ends on the gate's far side. The planner gives up on a room after 40 goal layouts, or after 3 that run out of nodes before any plan is found.
 
+Added 2026-12-16, after a second review ("fun terrain but nothing done with it", "how do I know what the two pressure plates do?", "decoy crystal is pointless"):
+- Every pit, glass wall and pillar plays a part (`idle_cells`): on or beside a beam the party sees (at the start or after any move of the cheapest plan), or beside a square a mirror stands on along the way, or (pillars) removing it would let fewer mirrors light the target. Pits and glass are placed beside the solved beam; idle pillars are moved beside a beam.
+- Pressure plates are numbered on the map; the key has one entry per plate ("Plate 1: opens the gate"), and the GM notes use the same numbers.
+- Presets: no decoys; each has stained glass or a mirror on a track; at least 8 actions. Random settings pick 1–2 features plus stained glass or a track mirror, never decoys, and allow up to 6 combat rounds (mixes with 4 mirrors to move, or 3 features, took minutes to find).
+- The wrong-order warnings name the moves ("Push B N from G5 straight after ..."), not a step number from an order the notes don't show.
+
 ---
 
 ## 9. Notes for the implementing agent

@@ -63,8 +63,12 @@ def random_settings(base: dict, seed: int) -> dict:
     raw = copy.deepcopy(base)
     room, pieces = raw.setdefault("room", {}), raw.setdefault("pieces", {})
     rules = raw.setdefault("rules", {})
-    party = raw.setdefault("difficulty", {}).get("party_size", 4)
-    features = set(rng.sample(FEATURES, rng.randint(1, 3)))
+    diff = raw.setdefault("difficulty", {})
+    party = diff.get("party_size", 4)
+    diff["max_rounds"] = max(diff.get("max_rounds", 5), 6)  # a mix of features takes a little longer
+    features = set(rng.sample(FEATURES, rng.randint(1, 2)))
+    if not features & {"track", "colour"}:
+        features.add(rng.choice(["track", "colour"]))  # every random room gets a mirror on a track or stained glass
     if party < 2:
         features -= {"fixed mirror", "platform", "gate"}  # every plate needs a PC to spare
     if "gate" in features:
@@ -85,7 +89,7 @@ def random_settings(base: dict, seed: int) -> dict:
     if "gate" in features:
         pieces["gates"] = 1
     if "colour" in features:
-        pieces.update(filters=1, decoys=rng.randint(0, 1))
+        pieces["filters"] = 1  # no decoys: in review they sat in corners and fooled nobody
     if "pits" in features:
         pieces["pits"] = rng.randint(2, 4)
     if "glass" in features:

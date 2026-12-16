@@ -5,6 +5,7 @@ from __future__ import annotations
 from mirrorgen.board import Terrain
 from mirrorgen.geometry import Dir, pos_to_label
 from mirrorgen.puzzle import Puzzle
+from mirrorgen.render_svg import plate_numbers
 
 L = pos_to_label
 WALL_NAME = {Dir.E: "west", Dir.W: "east", Dir.S: "north", Dir.N: "south"}  # emitter fires away from its wall
@@ -146,8 +147,9 @@ def gm_notes(p: Puzzle) -> str:
         lines.append(f"- Trap crystals at {', '.join(names)}.")
     for m in fixed:
         lines.append(f"- Fixed mirror {m.id} at {L(m.pos)}, facing {m.facing.name}" + (" (part of the wall)." if m.kind == "reflective_wall" else "."))
+    numbers = plate_numbers(b)
     for pl in b.plates:
-        lines.append(f"- Pressure plate at {L(pl.pos)}: while a creature or a mirror pillar stands on it, {_effects(b, pl)}.")
+        lines.append(f"- Pressure plate {numbers[pl.id]} at {L(pl.pos)}: while a creature or a mirror pillar stands on it, {_effects(b, pl)}.")
     for pos, colour in sorted(b.filters.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         lines.append(f"- {colour.capitalize()} stained glass at {L(pos)}: a beam passing through it turns {colour}.")
     for sp in b.splitters:
@@ -172,11 +174,12 @@ def gm_notes(p: Puzzle) -> str:
               f"Cheapest solution: {p.cost} actions ({_count(p.pushes, 'push', 'pushes')}, {_count(rotations, 'quarter turn', 'quarter turns')}), {proof}.", "",
               _rounds_line(p), ""]
     if p.plates_held:
-        cells = [L(pl.pos) for pl in b.plates if pl.id in p.plates_held]
+        numbers = plate_numbers(b)
+        cells = [f"plate {numbers[pl.id]} at {L(pl.pos)}" for pl in b.plates if pl.id in p.plates_held]
         if len(cells) == 1:
-            lines += [f"One PC must stand on the plate at {cells[0]} for the solution to work.", ""]
+            lines += [f"One PC must stand on {cells[0]} for the solution to work.", ""]
         else:
-            lines += [f"{len(cells)} PCs must stand on the plates, one each at {' and '.join(cells)}, for the solution to work.", ""]
+            lines += [f"{len(cells)} PCs must stand on the plates, one each on {' and '.join(cells)}, for the solution to work.", ""]
     extras = []
     for m in movable:
         f = final.mirrors[m.id]

@@ -18,7 +18,7 @@ wall_length = [3, 6]      # shortest and longest segment
 emitters = 1
 targets = 1
 movable_mirrors = 4
-track_mirrors = 0
+track_mirrors = 1
 static_mirrors = 0
 reflective_walls = 0
 splitters = 0
@@ -37,7 +37,7 @@ diagonal_walls_reflect = false
 max_players_on_plates = 1
 
 [difficulty]
-min_actions = 4             # fewest pushes + quarter turns
+min_actions = 8             # fewest pushes + quarter turns
 max_actions = 30
 min_mirrors_in_solution = 3
 keep_in_place = 1

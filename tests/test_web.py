@@ -91,9 +91,11 @@ def test_random_settings_are_valid_varied_and_repeatable():
         config = parse_config(raw)  # always valid
         # the room size and the difficulty come from the base settings
         assert (config.room.width, config.room.height) == (base["room"]["width"], base["room"]["height"])
-        assert raw["difficulty"] == {**base["difficulty"], **raw["difficulty"]}
+        assert {k: v for k, v in raw["difficulty"].items() if k != "max_rounds"} == {k: v for k, v in base["difficulty"].items() if k != "max_rounds"}
         p = config.pieces
-        assert p.movable_mirrors >= 3
+        assert p.movable_mirrors >= 4
+        assert p.track_mirrors or p.filters  # always a mirror on a track or stained glass
+        assert p.decoys == 0
         if p.gates:
             templates = config.room.template if isinstance(config.room.template, tuple) else (config.room.template,)
             assert set(templates) <= {"two_rooms", "partition"}  # gates need a gap in a wall
