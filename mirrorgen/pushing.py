@@ -90,28 +90,81 @@ class PushMap:
         self.walkable = {
             (x, y) for y in range(board.height) for x in range(board.width) if opt.is_walkable((x, y))
         }
-        self._regions: dict[Pos, dict[Pos, int]] = {}
+        self._regions: dict = {}
+        walkable = self.walkable
+        self._order = sorted(walkable)
+        self._nbrs = {
+            (x, y): [nb for nb in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)) if nb in walkable]
+            for x, y in self._order
+        }
+        self._cuts = self._cut_cells()
         self._dist: dict[str, dict[Pos, int]] = {}
 
     def _regions_without(self, m: Pos) -> dict[Pos, int]:
         regions = self._regions.get(m)
         if regions is None:
-            regions = {}
-            walkable = self.walkable
-            next_id = 0
-            for start in sorted(walkable):
-                if start == m or start in regions:
-                    continue
-                regions[start] = next_id
-                stack = [start]
-                while stack:
-                    x, y = stack.pop()
-                    for nb in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
-                        if nb != m and nb in walkable and nb not in regions:
-                            regions[nb] = next_id
-                            stack.append(nb)
-                next_id += 1
+            nbrs = self._nbrs
+            if m not in self._cuts:  # removing this cell splits no region: same regions as without it
+                regions = self._regions.get(None)
+                if regions is None:
+                    regions = self._fill(None)
+                    self._regions[None] = regions
+            else:
+                regions = self._fill(m)
             self._regions[m] = regions
+        return regions
+
+    def _cut_cells(self) -> set[Pos]:
+        """Cells whose removal splits a region of the floor in two (articulation points)."""
+        nbrs = self._nbrs
+        order: dict[Pos, int] = {}
+        low: dict[Pos, int] = {}
+        cuts: set[Pos] = set()
+        counter = 0
+        for root in self._order:
+            if root in order:
+                continue
+            order[root] = low[root] = counter
+            counter += 1
+            children = 0
+            stack = [(root, None, iter(nbrs[root]))]
+            while stack:
+                v, parent, it = stack[-1]
+                for w in it:
+                    if w not in order:
+                        order[w] = low[w] = counter
+                        counter += 1
+                        stack.append((w, v, iter(nbrs[w])))
+                        break
+                    if w != parent:
+                        low[v] = min(low[v], order[w])
+                else:
+                    stack.pop()
+                    if parent is not None:
+                        low[parent] = min(low[parent], low[v])
+                        if parent == root:
+                            children += 1
+                        elif low[v] >= order[parent]:
+                            cuts.add(parent)
+            if children > 1:
+                cuts.add(root)
+        return cuts
+
+    def _fill(self, m) -> dict[Pos, int]:
+        nbrs = self._nbrs
+        regions: dict[Pos, int] = {}
+        next_id = 0
+        for start in self._order:
+            if start == m or start in regions:
+                continue
+            regions[start] = next_id
+            stack = [start]
+            while stack:
+                for nb in nbrs[stack.pop()]:
+                    if nb != m and nb not in regions:
+                        regions[nb] = next_id
+                        stack.append(nb)
+            next_id += 1
         return regions
 
     def distances(self, mirror: Mirror) -> dict[Pos, int]:

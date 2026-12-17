@@ -98,6 +98,18 @@ class _Layout:
             for p in cells:
                 self.reserved |= _around(p)
 
+    def __deepcopy__(self, memo) -> "_Layout":
+        """Copy what changes while a room is filled in; share the room shape, which doesn't."""
+        new = object.__new__(_Layout)
+        new.room = self.room
+        new.chars = [row[:] for row in self.chars]
+        new.pieces = copy.deepcopy(self.pieces, memo)
+        new.specs = copy.deepcopy(self.specs, memo)
+        new.targets = copy.deepcopy(self.targets, memo)
+        new.fixed_letters = copy.copy(self.fixed_letters)
+        new.reserved = set(self.reserved)
+        return new
+
     def char(self, p: Pos) -> str:
         return self.chars[p[1]][p[0]]
 

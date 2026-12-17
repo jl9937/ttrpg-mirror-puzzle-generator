@@ -42,13 +42,31 @@ def _setup(board: Board):
     return board, targets[0], n
 
 
+_CTX: list = [None, None]
+
+
+def _context(board: Board):
+    """Per board, computed once and reused by every search on it: the fixed mirrors, the
+    squares that stop the beam (off the map, walls, pillars, doors, crystals, beam sources,
+    raised platforms) and the splitter squares, where no mirror can turn the beam."""
+    if _CTX[0] is board:
+        return _CTX[1]
+    blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
+    fixed = {m.pos: m.facing for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")}
+    stop = set(board.crystals_at) | set(board.emitter_at) | set(board.raised_platforms)
+    for y in range(-1, board.height + 1):
+        for x in range(-1, board.width + 1):
+            if not board.in_bounds((x, y)) or board.terrain_at((x, y)) in blocked:
+                stop.add((x, y))
+    ctx = (fixed, stop, set(board.splitter_at))
+    _CTX[0], _CTX[1] = board, ctx
+    return ctx
+
+
 def _search(board: Board, target, start: Pos, d0: Dir, stands: set):
     """0-1 search from a mirror at `start` sending the beam `d0` (cost 1). Returns the cheapest
     cost to light the target, to reach it on a wrong side, and to end the beam near it."""
-    fixed = {m.pos: m.facing for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")}
-    blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
-    raised = board.raised_platforms
-    others = set(board.crystals_at) | set(board.emitter_at)
+    fixed, stop, no_turn = _context(board)
     best = {"lit": None, "wrong side": None, "misses": None, "turns": None}
     parent = {}
 
@@ -76,7 +94,7 @@ def _search(board: Board, target, start: Pos, d0: Dir, stands: set):
                 best["turns"] = turns[::-1]
             note(k, cost)
             continue
-        if not board.in_bounds(p) or p in others or board.terrain_at(p) in blocked or p in raised:
+        if p in stop:
             if abs(pos[0] - tx) + abs(pos[1] - ty) <= MISS_DISTANCE:
                 note("misses", cost)
             continue
@@ -87,7 +105,7 @@ def _search(board: Board, target, start: Pos, d0: Dir, stands: set):
                 moves.append((cost, out))
         else:
             moves.append((cost, d))
-            if stands(p) and p not in board.splitter_at:
+            if p not in no_turn and stands(p):
                 moves += [(cost + 1, d.cw), (cost + 1, d.ccw)]
         for c, nd in moves:
             if c < dist.get((p, nd), 99):
