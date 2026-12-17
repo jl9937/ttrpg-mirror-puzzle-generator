@@ -292,8 +292,11 @@ function typesOf(pieces) {
   ].filter((t, i) => t.count > 0 || i < 2);
 }
 
+const MIRROR_KEYS = ["mirror_types", "movable_mirrors", "track_mirrors", "static_mirrors", "turnable_mirrors", "pivot_mirrors"];
+
 function setForm(raw) {
-  $("types").replaceChildren(...typesOf(raw.pieces || {}).map(typeRow));
+  // settings with no mirrors in them (part of an older saved copy) keep the mirror types already shown
+  if (MIRROR_KEYS.some((k) => k in (raw.pieces || {}))) $("types").replaceChildren(...typesOf(raw.pieces).map(typeRow));
   for (const [sec, key, , kind] of FIELDS) {
     const value = (raw[sec] || {})[key];
     if (value === undefined) continue;
@@ -466,7 +469,14 @@ function busy() {
 
 function generate(event) {
   event?.preventDefault();
-  if (!$("settings").reportValidity() || !workerReady || !valid) return;
+  const bad = $("settings").querySelector(":invalid");
+  if (bad) {
+    bad.closest("details")?.setAttribute("open", "");  // a closed "More" hides the browser's message
+    $("settings").reportValidity();
+    setStatus("A setting is empty or out of range: it is marked above.", true);
+    return;
+  }
+  if (!workerReady || !valid) return;
   if ($("new-seed").checked) newSeed();
   run();
 }
@@ -585,6 +595,8 @@ function loadFromUrl() {
   try {
     const state = JSON.parse(decodeURIComponent(location.hash.slice(1)));
     if (presets[state.preset]) $("preset").value = state.preset;
+    // the preset first, so a setting the saved copy doesn't have (an older page) isn't left blank
+    setForm(presets[$("preset").value]);
     setForm(state.settings);
     dirty = true;
     return true;
