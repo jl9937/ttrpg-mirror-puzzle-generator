@@ -333,25 +333,31 @@ def fewest_mirrors(board: Board) -> int | None:
     targets = [c for c in board.crystals if c.role == "target"]
     if len(board.emitters) != 1 or len(targets) != 1:
         return None
-    board = _held(board)
-    target = targets[0]
+    e, target = board.emitters[0], targets[0]
+    return _mirror_costs(_held(board), e.pos, e.dir, target)[1]
+
+
+def _mirror_costs(board: Board, pos: Pos, d: Dir, target=None) -> tuple[dict, int | None]:
+    """0-1 breadth-first search of a beam leaving `pos` travelling `d`: going straight is free,
+    a mirror on free floor costs 1, fixed mirrors turn it for free. Returns the cost of every
+    (square, travel direction) reached and, with a `target` crystal, the cost of lighting it
+    (None if it can't be lit; the search stops there)."""
     fixed = {m.pos: m.facing for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")}
     blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
     raised = board.raised_platforms
     others = set(board.crystals_at) | set(board.emitter_at)
-    e = board.emitters[0]
-    dist = {(e.pos, e.dir): 0}
-    queue = deque([(0, e.pos, e.dir)])
-    while queue:  # 0-1 breadth-first search: going straight is free, a mirror costs 1
+    dist = {(pos, d): 0}
+    queue = deque([(0, pos, d)])
+    while queue:
         cost, pos, d = queue.popleft()
         if dist.get((pos, d)) != cost:
             continue
         p = (pos[0] + d.dx, pos[1] + d.dy)
         if not board.in_bounds(p):
             continue
-        if p == target.pos:
+        if target is not None and p == target.pos:
             if d in target.faces:
-                return cost
+                return dist, cost
             continue
         t = board.terrain_at(p)
         if p in others or t in blocked or p in raised:
@@ -369,7 +375,7 @@ def fewest_mirrors(board: Board) -> int | None:
             if c < dist.get((p, nd), 99):
                 dist[(p, nd)] = c
                 (queue.appendleft if c == cost else queue.append)((c, p, nd))
-    return None
+    return dist, None
 
 
 IDLE_KINDS = (Terrain.PIT, Terrain.GLASS, Terrain.PILLAR)
@@ -444,19 +450,38 @@ def _diag(into: Dir, out: Dir) -> Diag:
     return next(f for f in Diag if f.components == frozenset({into.reverse, out}))
 
 
-def _walk(lay: _Layout, rng: random.Random, pos: Pos, d: Dir, bends: int):
+def _walk(lay: _Layout, rng: random.Random, pos: Pos, d: Dir, bends: int, reach: dict | None = None, need: int = 0,
+          most: int | None = None):
     """A beam route from `pos` travelling `d`, with a mirror at each of `bends` turns. Returns
     (turns, end cell, last direction, cells crossed) or None. Turn cells are free floor, and the
-    route never crosses a turn cell or puts a turn on a cell it has already crossed."""
+    route never crosses a turn cell or puts a turn on a cell it has already crossed.
+    `reach` (from _mirror_costs): the last turn only goes where the route ends on a wall that
+    no beam reaches with fewer than `need` mirrors, so the target there has no shortcut (most
+    random routes had one: measured 2026-12-17). If no turn leads to such a wall, the route
+    turns again, up to `most` turns."""
     room = lay.room
+    most = bends if most is None else most
+
+    def inside(p: Pos) -> bool:
+        return 0 <= p[0] < room.width and 0 <= p[1] < room.height
+
+    def deep_end(q: Pos, nd: Dir) -> bool:
+        p = _step(q, nd)
+        while inside(p) and lay.char(p) in BEAM_PASSES:
+            p = _step(p, nd)
+        if not inside(p) or lay.char(p) != "#":
+            return False
+        return min((reach.get((_step(p, f.reverse), f), 99) for f in DIRS), default=99) >= need
+
     turns: list[tuple[Pos, Dir, Dir]] = []
     path: list[Pos] = []
-    for i in range(bends + 1):
+    last = False
+    while True:
         run: list[Pos] = []
         p = pos
         while True:
             p = _step(p, d)
-            if not (0 <= p[0] < room.width and 0 <= p[1] < room.height):
+            if not inside(p):
                 return None
             if any(p == q for q, _, _ in turns):
                 return None
@@ -464,19 +489,38 @@ def _walk(lay: _Layout, rng: random.Random, pos: Pos, d: Dir, bends: int):
                 run.append(p)
                 continue
             break
-        if i == bends:
+        if last or (reach is None and len(turns) == bends):
             return turns, p, d, path + run
         crossed = set(path)
         spots = [q for q in run if lay.char(q) == "." and q not in lay.reserved and q not in crossed]
-        if not spots:
+        options = [(q, nd) for q in spots for nd in (d.cw, d.ccw)]
+        if not options:
             return None
+        if reach is not None and len(turns) >= bends - 1:
+            deep = [(q, nd) for q, nd in options if deep_end(q, nd)]
+            if deep:
+                options, last = deep, True
+            elif len(turns) + 1 >= most:
+                return None
+        if not last:  # look one run ahead: a turn into a wall leaves nowhere for the next mirror
+            ahead = [(q, nd) for q, nd in options if _free_ahead(lay, q, nd, crossed | {q})]
+            options = ahead or options
         # favour long runs, so the beam reaches across the room
-        q = rng.choices(spots, weights=[run.index(s) + 1 for s in spots])[0]
+        q, nd = rng.choices(options, weights=[run.index(q) + 1 for q, _ in options])[0]
         path += run[: run.index(q) + 1]
-        nd = rng.choice([d.cw, d.ccw])
         turns.append((q, d, nd))
         pos, d = q, nd
-    return None
+
+
+def _free_ahead(lay: _Layout, q: Pos, d: Dir, crossed: set) -> bool:
+    """Whether a beam leaving `q` travelling `d` passes a free floor square a mirror could take."""
+    room = lay.room
+    p = _step(q, d)
+    while 0 <= p[0] < room.width and 0 <= p[1] < room.height and lay.char(p) in BEAM_PASSES:
+        if lay.char(p) == "." and p not in lay.reserved and p not in crossed:
+            return True
+        p = _step(p, d)
+    return False
 
 
 def _route_solution(lay: _Layout, rng: random.Random, n_pick: int, need: int, diff: DifficultyConfig, n_fixed: int = 0):
@@ -490,6 +534,7 @@ def _route_solution(lay: _Layout, rng: random.Random, n_pick: int, need: int, di
         raise _Reject("no wall for the beam source")
     entries = set(border)
     low = min(max(need, n_fixed + diff.min_bends, n_fixed + diff.min_moved_mirrors), n_pick)  # fixed mirrors turn the beam for free
+    reaches: dict = {}  # per beam source: what it reaches with how many mirrors
     for _ in range(ROUTE_TRIES):
         trial = copy.deepcopy(lay)
         if room.statue is not None:
@@ -497,10 +542,15 @@ def _route_solution(lay: _Layout, rng: random.Random, n_pick: int, need: int, di
         else:
             start, d = rng.choice(border)
         k = rng.randint(low, n_pick)
-        got = _walk(trial, rng, start, d, k)
+        # (a beam's path reverses, so from a statue this is what reaches the statue, and how cheaply)
+        if (start, d) not in reaches:
+            reaches[(start, d)] = _mirror_costs(_held(lay.board()), start, d)[0]
+        reach = reaches[(start, d)]
+        got = _walk(trial, rng, start, d, k, reach, diff.min_bends, most=n_pick)
         if got is None:
             continue
         turns, end, last, _ = got
+        k = len(turns)  # the walk may have turned more than asked, to end on a wall with no shortcut
         if trial.char(end) != "#" or end in trial.reserved:
             continue
         if room.statue is None and rng.random() < FREE_TARGET_SHARE:
