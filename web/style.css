@@ -6,6 +6,10 @@ header p { max-width: 70rem; color: #333; line-height: 1.45; margin: 0; }
 a { color: #0645ad; }
 
 form { background: #fff; border: 1px solid #ccc; border-radius: 6px; padding: 1rem 1.2rem; }
+[hidden] { display: none !important; }  /* .row's flex would show hidden rows */
+#types-fold, #custom-fold { margin-top: .8rem; }
+#types-fold > summary, #custom-fold > summary { cursor: pointer; font-weight: 600; }
+.quick-help { margin: .5rem 0 0; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
 .row + .row, #sections { margin-top: .8rem; }
 #sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: .8rem; }

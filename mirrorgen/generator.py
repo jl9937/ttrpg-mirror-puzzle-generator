@@ -211,21 +211,26 @@ class _Layout:
             cache["kinds"] = {}
         kinds = cache["kinds"]
         spots = [p for p, _ in mirrors.values()]
-        if any(self.char(p) not in ".+" for p in spots) or len(set(spots)) < len(spots):
+        if any(self.char(p) not in ".+@" for p in spots) or len(set(spots)) < len(spots):
             return self._parse(mirrors)  # a mirror on a piece, or two on one square: as the parser makes it
         if any(mid not in kinds for mid in mirrors):
-            full = self._parse(mirrors)  # learn each mirror's kind, track and turning once
+            # learn each mirror's kind, track and turning once (they don't depend on where it stands;
+            # one on the entry square, which the map can't show, is learnt on a free square)
+            free = iter(q for q in self.free_floor() if q not in spots)
+            learn = {mid: (next(free) if self.char(p) == "@" else p, f) for mid, (p, f) in mirrors.items()}
+            full = self._parse(learn)
             for mid in mirrors:
                 m = full.mirrors[mid]
                 kinds[mid] = (m.kind, m.track, m.turnable)
-            return full
+            if learn == mirrors:
+                return full
         base = cache["base"]
         made = {}
         for mid, (p, f) in mirrors.items():
             kind, track, turnable = kinds[mid]
             made[mid] = Mirror(mid, p, f, kind, frozenset({p}) if kind == "pivot" else track, turnable)  # a pivot's track is its square
         board = replace(base, mirrors={**base.mirrors, **made})
-        if CHECK_BOARDS:
+        if CHECK_BOARDS and all(self.char(p) != "@" for p in spots):  # (the map can't show a mirror on the entry)
             assert board == self._parse(mirrors), f"fast board differs from a full parse: {mirrors}"
         return board
 

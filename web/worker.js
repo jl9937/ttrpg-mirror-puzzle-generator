@@ -1,11 +1,11 @@
 // Runs the Python generator (the mirrorgen package) in the browser with Pyodide.
-// Messages in: {type: "generate", settings}, {type: "random", settings, seed}, {type: "check", settings}.
+// Messages in: {type: "generate", settings}, {type: "level", level, length, party, seed}, {type: "check", settings}.
 // Messages out: {type: "ready"}, {type: "progress", attempt, total, top}, {type: "result", json},
-// {type: "settings", json}, {type: "checked", json}, {type: "failed", message}.
+// {type: "checked", json}, {type: "failed", message}.
 importScripts("https://cdn.jsdelivr.net/pyodide/v0.29.5/full/pyodide.js");
 
 let generateJson = null;
-let randomJson = null;
+let levelJson = null;
 let checkJson = null;
 
 const ready = (async () => {
@@ -14,7 +14,7 @@ const ready = (async () => {
   if (!zip.ok) throw new Error(`could not load mirrorgen.zip (${zip.status})`);
   pyodide.unpackArchive(await zip.arrayBuffer(), "zip");
   generateJson = pyodide.runPython("from mirrorgen.web import generate_json\ngenerate_json");
-  randomJson = pyodide.runPython("from mirrorgen.web import random_settings_json\nrandom_settings_json");
+  levelJson = pyodide.runPython("from mirrorgen.web import generate_level_json\ngenerate_level_json");
   checkJson = pyodide.runPython("from mirrorgen.web import check_json\ncheck_json");
 })();
 
@@ -30,7 +30,11 @@ onmessage = async (event) => {
     if (msg.type === "generate") {
       const progress = (attempt, total, top) => postMessage({ type: "progress", attempt, total, top });
       postMessage({ type: "result", json: generateJson(JSON.stringify(msg.settings), progress) });
-    } else if (msg.type === "random") postMessage({ type: "settings", json: randomJson(JSON.stringify(msg.settings), msg.seed) });
+    } else if (msg.type === "level") {
+      const progress = (attempt, total, top) => postMessage({ type: "progress", attempt, total, top });
+      const out = JSON.parse(levelJson(msg.level, msg.length, msg.party, msg.seed, progress));
+      postMessage({ type: "result", json: JSON.stringify(out.error ? { ...out, random: true } : out) });
+    }
     else if (msg.type === "check") postMessage({ type: "checked", json: checkJson(JSON.stringify(msg.settings)) });
   } catch (e) {
     postMessage({ type: "failed", message: String(e) });

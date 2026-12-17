@@ -137,10 +137,19 @@ mirror_types = [
 ]
 ```
 
-On the web page the **Mirror types** box does the same: copy a type, change it,
+On the web page the **Mirror types** fold does the same: copy a type, change it,
 or add a new one. A fixed type can have `plate = true`: a pressure plate turns it.
 
-The page checks the settings as you change them and marks the one that can't
+The page opens with three choices: **Difficulty** (Easy, Medium, Hard),
+**Length** (Short, Normal or Long, in combat rounds) and **Party size**. Each
+**Generate** makes a new room with random settings that suit the difficulty
+(`mirrorgen/levels.py`): room shape and size, 1–3 features (stained glass, a
+platform, a gate, a window, pits, a track mirror; more at Hard), and trap
+crystals. If a draw finds no room in 200 attempts, a new draw replaces it.
+**Custom settings** then shows every setting that made the room, seed included:
+change any and press **Generate with these settings**, or start from a preset.
+
+In Custom settings the page checks the settings as you change them and marks the one that can't
 work. While it generates it shows the attempt count and the most common reason
 rooms are rejected; if it gives up, it says what to loosen. The settings live
 in the page address, so a reload or a bookmark keeps them.
@@ -151,21 +160,24 @@ Difficulty is how much working out a room takes, not how many pushes it needs.
 
 | Level | What the party faces |
 |---|---|
-| Easy | Turning the beam one mirror at a time from the light source works, and no trap goes off on the way |
-| Medium | 2–3 routes look right until a few mirrors are in place |
-| Hard | 3 or more such routes, and the first idea from the light source is one of them |
-| Brutal | 5 or more, and the first idea is wrong |
+| Easy | 2–3 routes look right until a few mirrors are in place |
+| Medium | 3 or more such routes, and the first idea from the light source is one of them |
+| Hard | 3 or more that hold up for 3 mirrors, and building the right answer in a wrong order sets off a trap |
+
+(Until 2026-12-17 there were four: the old Easy, solvable one mirror at a time
+from the light source, was dropped as too easy, and the rest moved down one.
+`step_by_step = "works"` still asks for it.)
 
 The settings behind them are `step_by_step` (`works`, `fails` or `any`),
 `min_near_misses`, `max_near_misses` and `near_miss_depth` (count only near
 misses that fail after this many mirrors). How long the encounter takes is
 separate: `min_rounds`/`max_rounds` and `min_actions`/`max_actions`, which the
-web page sets with its **Encounter length** menu (Short, Normal, Long).
+web page sets with its **Length** menu (Short, Normal, Long).
 On the page, picking a level also suggests pieces: more trap crystals, stained
-glass, decoys, pits and glass as the level rises; at Brutal, a platform, a
+glass, decoys, pits and glass as the level rises; at Hard, a platform, a
 fixed mirror the answer uses and a decoy fixed mirror it doesn't.
 
-Pieces are placed to make the party think (from a review of a Brutal room,
+Pieces are placed to make the party think (from a review of a Hard room,
 2026-12-17):
 
 - Trap crystals sit only where the beam ends in a tempting layout: part of the
@@ -176,14 +188,14 @@ Pieces are placed to make the party think (from a review of a Brutal room,
 - Glass is a window of 2–4 squares in an inside wall.
 - The target crystal lights from any open side. It is usually set into a wall
   (an inside wall too) and sometimes stands free mid-room, solid like a pillar.
-- At Brutal, near misses hold up for 3 mirrors before they fail, the decoy fixed
+- At Hard, near misses hold up for 3 mirrors before they fail, the decoy fixed
   mirror goes where the most wrong routes lean on it, and building the right
   answer in a wrong order sets off a trap (`order_traps`). You can change them; the level's checks still decide how hard the
 room is to work out. The
 presets are Hard and Long, except `mixed` and `doors`, which ask for fewer near
 misses so they generate in reasonable time.
 
-When a room keeps failing, the web page removes optional elements, one every
+When a room with custom settings keeps failing, the web page removes optional elements, one every
 100 failed attempts: inside walls, stone pillars, track mirrors, pits, glass,
 platforms. It never lowers the difficulty or the encounter length; with
 nothing optional left, it fails. It says what it removed. The command line

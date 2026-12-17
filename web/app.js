@@ -4,24 +4,19 @@
 const SIDES = ["N", "E", "S", "W"];
 const SHAPES = ["rectangle", "octagon", "partition", "l_shape", "cross", "notched", "two_rooms"];
 
-// Difficulty levels (agreed 2026-12-17): how much reasoning the puzzle takes, not how many pushes.
-// Easy: turning the beam one mirror at a time from the source works, and no trap goes off on the way.
-// Medium: 2-3 routes that look right until a few mirrors are in place.
-// Hard: 3+ such routes, and the first idea from the source is one of them.
-// Brutal: 3+ that hold up for 3 mirrors, and the right mirrors in a wrong order set off a trap. "Custom" is any other mix.
+// Difficulty levels: how much reasoning the puzzle takes, not how many pushes. The user dropped
+// the old Easy and moved the rest down one (2026-12-17); mirrorgen/levels.py has the same table,
+// which the Generate button uses. "Custom" is any other mix.
 const LEVELS = {
-  Easy:   { step_by_step: "works", min_near_misses: 0, max_near_misses: 0,  near_miss_depth: 2, min_bends: 3, min_moved_mirrors: 2 },
-  Medium: { step_by_step: "any",   min_near_misses: 2, max_near_misses: 3,  near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 3 },
-  Hard:   { step_by_step: "fails", min_near_misses: 3, max_near_misses: 99, near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 3 },
-  Brutal: { step_by_step: "fails", min_near_misses: 3, max_near_misses: 99, near_miss_depth: 3, min_bends: 4, min_moved_mirrors: 4, order_traps: 1 },
+  Easy:   { step_by_step: "any",   min_near_misses: 2, max_near_misses: 3,  near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 3, order_traps: 0 },
+  Medium: { step_by_step: "fails", min_near_misses: 3, max_near_misses: 99, near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 3, order_traps: 0 },
+  Hard:   { step_by_step: "fails", min_near_misses: 3, max_near_misses: 99, near_miss_depth: 3, min_bends: 4, min_moved_mirrors: 4, order_traps: 1 },
 };
-// Pieces each level suggests when you pick it (you can change them; the checks above still decide
-// how hard the room really is). Brutal also adds a fixed mirror if there is none: a free bend to plan around.
+// Pieces a level suggests when you pick it in Custom settings. Hard also adds a fixed mirror if there is none.
 const LEVEL_PIECES = {
-  Easy:   { trap_crystals: 2, decoy_mirrors: 0, filters: 0, decoys: 0, pits: 0, glass: 0, platforms: 0 },
-  Medium: { trap_crystals: 3, decoy_mirrors: 0, filters: 1, decoys: 0, pits: 0, glass: 1, platforms: 0 },
-  Hard:   { trap_crystals: 3, decoy_mirrors: 0, filters: 1, decoys: 1, pits: 1, glass: 1, platforms: 0 },
-  Brutal: { trap_crystals: 4, decoy_mirrors: 1, filters: 1, decoys: 1, pits: 2, glass: 1, platforms: 1 },
+  Easy:   { trap_crystals: 2, decoy_mirrors: 0, filters: 1, decoys: 0, pits: 0, glass: 1, platforms: 0 },
+  Medium: { trap_crystals: 3, decoy_mirrors: 0, filters: 1, decoys: 1, pits: 1, glass: 1, platforms: 0 },
+  Hard:   { trap_crystals: 4, decoy_mirrors: 1, filters: 1, decoys: 1, pits: 2, glass: 1, platforms: 1 },
 };
 
 // Encounter length: how long carrying out the answer takes in combat, apart from how hard it is to find.
@@ -64,7 +59,7 @@ const FIELDS = [
   ["rules", "allow_pull", "Mirrors can be pulled", "bool", { advanced: true, box: "pieces" }],
   ["rules", "diagonal_walls_reflect", "Angled walls reflect", "bool", { advanced: true, box: "pieces" }],
 
-  ["difficulty", "party_size", "Party size", "int", { min: 1, max: 8 }],
+  ["difficulty", "party_size", "Party size", "int", { min: 1, max: 8, box: "quick" }],
   ["difficulty", "order_traps", "Wrong-order traps", "int", { min: 0, max: 5, advanced: true, help: "At least this many part-built answers (the right mirrors, some still to place) set off a trap." }],
   ["difficulty", "step_by_step", "Step by step from the light source", "select", { choices: ["works", "fails", "any"], advanced: true, help: "works: placing mirrors one at a time along the beam solves it, with no trap on the way. fails: the first idea is a near miss." }],
   ["difficulty", "min_near_misses", "Near misses", "int", { min: 0, max: 8, advanced: true, help: "Different first moves that lead to a route that almost works. 0 turns the check off." }],
@@ -121,7 +116,10 @@ let valid = true;
 
 function buildForm() {
   const holder = $("sections");
-  holder.appendChild(buildTypes());
+  $("types-holder").appendChild(buildTypes());
+  for (const [sec, key, label, kind, opt] of FIELDS) {
+    if (opt.box === "quick") $("party-holder").appendChild(fieldElement(sec, key, label, kind, opt));
+  }
   for (const box of Object.keys(BOXES)) {
     const fs = document.createElement("fieldset");
     fs.innerHTML = `<legend>${BOXES[box]}</legend>`;
@@ -153,21 +151,21 @@ function levelElement() {
     });
     frag.appendChild(div);
   };
-  menu("level", "Level", "How much working out it takes. Easy: solve it one mirror at a time from the light source. Medium: 2–3 routes look right until a few mirrors are in. Hard and Brutal: more of them, and the first idea is wrong. Picking a level also suggests pieces; change them as you like.", LEVELS, suggestPieces);
+  menu("level", "Level", "How much working out it takes (see the top of the page). Picking a level also suggests pieces; change them as you like.", LEVELS, suggestPieces);
   menu("length", "Encounter length", "How long carrying out the answer takes, in combat rounds and pushes.", LENGTHS);
   return frag;
 }
 
 function suggestPieces(level) {
   for (const [k, v] of Object.entries(LEVEL_PIECES[level] || {})) $(`pieces.${k}`).value = v;
-  if (level === "Brutal") {
+  if (level === "Hard") {
     const types = [...$("types").querySelectorAll("tr")].map(readTypeRow);
     if (!types.some((t) => !t.push && !t.turn && !t.track && t.count > 0)) $("types").appendChild(typeRow({ name: "Fixed mirror", count: 1 }));
   }
   const note = $("hint");
   note.replaceChildren();
   const p = document.createElement("div");
-  p.textContent = `${level} also set the trap crystals, decoy fixed mirrors, stained glass, decoys, pits, glass and platforms${level === "Brutal" ? " and added a fixed mirror" : ""}. Change them if the room should look different.`;
+  p.textContent = `${level} also set the trap crystals, decoy fixed mirrors, stained glass, decoys, pits, glass and platforms${level === "Hard" ? " and added a fixed mirror" : ""}. Change them if the room should look different.`;
   note.appendChild(p);
 }
 
@@ -320,8 +318,10 @@ function setForm(raw) {
   typeTotal();
 }
 
+let lastSettings = null; // the settings of the last random room: settings the form doesn't show come from here
+
 function readForm() {
-  const base = presets[$("preset").value] || {};
+  const base = lastSettings || presets[$("preset").value] || {};
   const raw = JSON.parse(JSON.stringify(base)); // keep settings the form does not show
   for (const [sec, key, , kind] of FIELDS) {
     const id = `${sec}.${key}`;
@@ -418,24 +418,13 @@ function startWorker() {
       const out = JSON.parse(msg.json);
       if (out.error) failed(out);
       else show(out, true);
-    } else if (msg.type === "settings") {
-      finish();
-      const out = JSON.parse(msg.json);
-      if (out.error) {
-        setStatus(out.error, true);
-        return;
-      }
-      setForm(out);
-      dirty = true;
-      check();
-      setStatus("Random settings picked: press Generate, or change them first.");
     } else if (msg.type === "failed") {
       finish();
       setStatus(msg.message, true);
     }
   };
-  $("generate").disabled = true;
-  $("generate").textContent = "Loading…";
+  for (const b of document.querySelectorAll(".needs-python")) b.disabled = true;
+  $("generate-random").textContent = "Loading…";
   setStatus("Loading Python in your browser (the first time takes a few seconds)…");
 }
 
@@ -443,9 +432,9 @@ let progress = null;
 
 function idle() {
   generating = false;
-  $("generate").disabled = !workerReady || !valid;
   for (const b of document.querySelectorAll(".needs-python")) b.disabled = !workerReady;
-  $("generate").textContent = "Generate";
+  $("generate").disabled = !workerReady || !valid;
+  $("generate-random").textContent = "Generate";
   $("cancel").hidden = true;
 }
 
@@ -464,9 +453,8 @@ const newSeed = () => ($("seed").value = 1 + Math.floor(Math.random() * 99999));
 
 function busy() {
   generating = true;
-  $("generate").disabled = true;
-  $("generate").textContent = "Generating…";
   for (const b of document.querySelectorAll(".needs-python")) b.disabled = true;
+  $("generate-random").textContent = "Generating…";
 }
 
 function generate(event) {
@@ -480,23 +468,26 @@ function generate(event) {
   }
   if (!workerReady || !valid) return;
   if ($("new-seed").checked) newSeed();
-  run();
+  run({ type: "generate", settings: readForm() });
 }
 
-// Random settings from the form's current ones (Python picks them, so they are always valid).
-function randomSettings() {
-  if (!workerReady) return;
-  busy();
-  setStatus("Picking random settings…");
-  worker.postMessage({ type: "random", settings: readForm(), seed: 1 + Math.floor(Math.random() * 99999) });
+// The main button: a new random room at the chosen difficulty, length and party size (levels.py).
+function generateRandom() {
+  const party = Number($("difficulty.party_size").value);
+  if (!workerReady || generating) return;
+  if (!(party >= 1 && party <= 8)) {
+    setStatus("Party size must be 1–8.", true);
+    return;
+  }
+  run({ type: "level", level: $("quick-level").value, length: $("quick-length").value, party, seed: 1 + Math.floor(Math.random() * 99999) });
 }
 
-function run() {
+function run(message) {
   const started = Date.now();
   progress = null;
   busy();
   $("cancel").hidden = false;
-  saveToUrl();
+  if (message.type === "generate") saveToUrl();
   const tick = () => {
     const s = Math.round((Date.now() - started) / 1000);
     setStatus(progress
@@ -505,7 +496,7 @@ function run() {
   };
   tick();
   timer = setInterval(tick, 500);
-  worker.postMessage({ type: "generate", settings: readForm() });
+  worker.postMessage(message);
 }
 
 function failed(out) {
@@ -518,14 +509,17 @@ function failed(out) {
   p.textContent = "What to try: " + (tips.join(" ") || "another seed, or an easier level.");
   hint.appendChild(p);
   const names = Object.keys(LEVELS);
-  const at = names.indexOf($("level").value);
+  const random = out.random;
+  const menu = random ? $("quick-level") : $("level");
+  const at = names.indexOf(menu.value);
   if (at > 0) {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = `Try ${names[at - 1]} and generate`;
     b.addEventListener("click", () => {
-      $("level").value = names[at - 1];
-      $("level").dispatchEvent(new Event("change"));
+      menu.value = names[at - 1];
+      if (random) return generateRandom();
+      menu.dispatchEvent(new Event("change"));
       setTimeout(generate, 400); // after the check comes back
     });
     hint.appendChild(b);
@@ -553,8 +547,14 @@ function show(out, fresh = false) {
   $("solution-map").innerHTML = out.solution_svg;
   $("notes").innerHTML = markdownToHtml(out.notes);
   for (const b of $("history").querySelectorAll("button")) b.classList.toggle("current", b.dataset.name === out.name);
+  if (fresh && out.settings) {
+    lastSettings = out.settings;
+    setForm(out.settings);  // Custom settings now show what made this room
+    dirty = true;
+    saveToUrl();
+  }
   if (fresh) {
-    setStatus("");
+    setStatus(out.settings ? "Open Custom settings to see or change what made this room." : "");
     showRelaxed(out.relaxed);
     $("result").scrollIntoView({ behavior: "smooth" });
   }
@@ -584,7 +584,7 @@ function drawHistory() {
 // ---- keeping the settings: in the page address, so a reload or a bookmark keeps them -------
 
 function saveToUrl() {
-  const state = { preset: $("preset").value, settings: readForm() };
+  const state = { preset: $("preset").value, level: $("quick-level").value, length: $("quick-length").value, settings: readForm() };
   history_replace("#" + encodeURIComponent(JSON.stringify(state)));
 }
 
@@ -597,9 +597,12 @@ function loadFromUrl() {
   try {
     const state = JSON.parse(decodeURIComponent(location.hash.slice(1)));
     if (presets[state.preset]) $("preset").value = state.preset;
+    if (state.level in LEVELS) $("quick-level").value = state.level;
+    if (state.length in LENGTHS) $("quick-length").value = state.length;
     // the preset first, so a setting the saved copy doesn't have (an older page) isn't left blank
     setForm(presets[$("preset").value]);
     setForm(state.settings);
+    lastSettings = state.settings;
     dirty = true;
     return true;
   } catch {
@@ -771,6 +774,7 @@ async function main() {
   $("preset").innerHTML = names.map((n) => `<option${n === first ? " selected" : ""}>${n}</option>`).join("");
   let shown = $("preset").value;
   const load = () => {
+    lastSettings = null;
     setForm(presets[$("preset").value]);
     $("seed").value = presets[$("preset").value].seed || 1;
     shown = $("preset").value;
@@ -792,12 +796,13 @@ async function main() {
   // The level and preset menus have their own handlers: if they counted as an edit, the level
   // would be worked out again from the old values before the new level is applied.
   $("settings").addEventListener("input", (e) => {
-    if (!["level", "length", "preset"].includes(e.target.id)) changed();
+    if (!["level", "length", "preset", "quick-level", "quick-length"].includes(e.target.id)) changed();
   });
   $("settings").addEventListener("change", (e) => {
-    if (!["level", "length", "preset"].includes(e.target.id)) changed();
+    if (!["level", "length", "preset", "quick-level", "quick-length"].includes(e.target.id)) changed();
   });
-  $("random-settings").addEventListener("click", randomSettings);
+  $("generate-random").addEventListener("click", generateRandom);
+  for (const id of ["quick-level", "quick-length"]) $(id).addEventListener("change", () => saveToUrl());
   $("settings").addEventListener("submit", generate);
   $("cancel").addEventListener("click", cancel);
   $("pdf").addEventListener("click", () => makePdf().catch((e) => setStatus(`PDF failed: ${e}`, true)));

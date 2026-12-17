@@ -77,51 +77,27 @@ def test_site_build_has_the_page_the_package_and_the_presets(tmp_path):
     assert "app.js" in html
 
 
-# ---- random settings ----------------------------------------------------------------------
+# ---- random rooms by difficulty (the Generate button) ------------------------------------
 
-def test_random_settings_are_valid_varied_and_repeatable():
-    from mirrorgen.config import parse_config
-    from mirrorgen.web import random_settings
+def test_generate_level_json_gives_the_room_and_the_settings_that_made_it():
+    from mirrorgen.web import generate_level_json
 
-    base = preset("default")
-    seen = set()
-    for seed in range(1, 41):
-        raw = random_settings(base, seed)
-        assert raw == random_settings(base, seed)  # the same seed gives the same mix
-        config = parse_config(raw)  # always valid
-        # the room size and the difficulty come from the base settings
-        assert (config.room.width, config.room.height) == (base["room"]["width"], base["room"]["height"])
-        own = {"max_rounds", "min_rounds", "min_actions", "min_near_misses"}  # random rooms set these
-        assert {k: v for k, v in raw["difficulty"].items() if k not in own} == {k: v for k, v in base["difficulty"].items() if k not in own}
-        p = config.pieces
-        assert p.movable_mirrors >= 4
-        assert p.track_mirrors or p.filters  # always a mirror on a track or stained glass
-        assert p.decoys == 0
-        if p.gates:
-            templates = config.room.template if isinstance(config.room.template, tuple) else (config.room.template,)
-            assert set(templates) <= {"two_rooms", "partition"}  # gates need a gap in a wall
-        seen.add((config.room.template, p.static_mirrors, p.filters, p.platforms, p.gates, p.pits))
-    assert len(seen) > 20
+    out = json.loads(generate_level_json("Easy", "Short", 3, 7))
+    assert "error" not in out, out.get("error")
+    assert out["party_size"] == 3 and out["initial_svg"].startswith("<svg")
+    settings = out["settings"]
+    assert settings["difficulty"]["party_size"] == 3
+    # the settings make the same room again with the custom Generate
+    again = json.loads(generate_json(json.dumps(settings)))
+    assert again["puzzle"] == out["puzzle"]
 
 
-def test_random_settings_json_takes_the_form_and_a_seed():
-    from mirrorgen.web import random_settings_json
+def test_generate_level_json_reports_bad_choices():
+    from mirrorgen.web import generate_level_json
 
-    out = json.loads(random_settings_json(json.dumps(preset("default")), 5))
-    assert out["pieces"]["movable_mirrors"] >= 3
-    assert "error" in json.loads(random_settings_json("[1]", 5))
-
-
-@pytest.mark.slow
-def test_random_settings_usually_generate():
-    from mirrorgen.web import random_settings
-
-    ok = 0
-    for seed in range(1, 13):
-        raw = random_settings(preset("default"), seed)
-        out = json.loads(generate_json(json.dumps({**raw, "seed": seed})))
-        ok += "error" not in out
-    assert ok >= 11
+    assert "error" in json.loads(generate_level_json("Brutal", "Normal", 4, 1))
+    assert "error" in json.loads(generate_level_json("Easy", "Forever", 4, 1))
+    assert "error" in json.loads(generate_level_json("Easy", "Normal", 0, 1))
 
 
 # --- usability: live checks, progress, why it failed --------------------------------------
