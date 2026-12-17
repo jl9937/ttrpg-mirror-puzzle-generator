@@ -717,7 +717,11 @@ async function main() {
   $("reset").addEventListener("click", () => {
     if (!dirty || confirm(`Undo your changes and go back to the ${$("preset").value} preset?`)) load();
   });
-  $("settings").addEventListener("input", changed);
+  // The level and preset menus have their own handlers: if they counted as an edit, the level
+  // would be worked out again from the old values before the new level is applied.
+  $("settings").addEventListener("input", (e) => {
+    if (e.target.id !== "level" && e.target.id !== "preset") changed();
+  });
   $("settings").addEventListener("change", (e) => {
     if (e.target.id !== "level" && e.target.id !== "preset") changed();
   });
