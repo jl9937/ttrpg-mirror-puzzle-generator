@@ -802,7 +802,14 @@ async function main() {
     if (!["level", "length", "preset", "quick-level", "quick-length"].includes(e.target.id)) changed();
   });
   $("generate-random").addEventListener("click", generateRandom);
-  for (const id of ["quick-level", "quick-length"]) $(id).addEventListener("change", () => saveToUrl());
+  // Hard and Short is too slow to find (mirrorgen/levels.py BLOCKED)
+  const blockShortHard = () => {
+    const hard = $("quick-level").value === "Hard";
+    $("quick-length").querySelector('[value="Short"]').disabled = hard;
+    if (hard && $("quick-length").value === "Short") $("quick-length").value = "Normal";
+  };
+  blockShortHard();
+  for (const id of ["quick-level", "quick-length"]) $(id).addEventListener("change", () => { blockShortHard(); saveToUrl(); });
   $("settings").addEventListener("submit", generate);
   $("cancel").addEventListener("click", cancel);
   $("pdf").addEventListener("click", () => makePdf().catch((e) => setStatus(`PDF failed: ${e}`, true)));

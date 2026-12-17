@@ -98,6 +98,7 @@ def test_generate_level_json_reports_bad_choices():
     assert "error" in json.loads(generate_level_json("Brutal", "Normal", 4, 1))
     assert "error" in json.loads(generate_level_json("Easy", "Forever", 4, 1))
     assert "error" in json.loads(generate_level_json("Easy", "Normal", 0, 1))
+    assert "error" in json.loads(generate_level_json("Hard", "Short", 4, 1))
 
 
 # --- usability: live checks, progress, why it failed --------------------------------------

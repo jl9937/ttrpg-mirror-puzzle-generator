@@ -34,6 +34,10 @@ LENGTHS = {
     "Long": {"min_rounds": 5, "max_rounds": 10, "min_actions": 12, "max_actions": 40},
 }
 
+# Too slow to find (over 100 s a room): a short encounter leaves too little for Hard's long answer.
+# The user was fine without it (2026-12-17).
+BLOCKED = {("Hard", "Short")}
+
 SHAPES = ("rectangle", "octagon", "partition", "l_shape", "cross", "notched", "two_rooms")
 GAP_SHAPES = ("two_rooms", "partition")  # a gate needs a gap in a wall
 FEATURES = ("colour", "platform", "gate", "windows", "pits", "track")
@@ -45,6 +49,8 @@ DRAWS = 8  # draws before giving up
 
 def level_settings(level: str, length: str, party_size: int, seed: int) -> dict:
     """Settings (the TOML tables, plus `seed`) for one random room."""
+    if (level, length) in BLOCKED:
+        raise ValueError(f"{level} rooms can't be {length}: pick a longer length")
     rng = random.Random(f"{level}/{length}/{party_size}/{seed}")
     features = set(rng.sample(FEATURES, FEATURE_COUNT[level]))
     for plated in ("gate", "platform"):  # every plate needs a PC to spare

@@ -13,7 +13,7 @@ import json
 from mirrorgen.config import ConfigError, parse_config
 from mirrorgen.generator import GenerationFailed, generate
 from mirrorgen.gm_notes import gm_notes
-from mirrorgen.levels import LENGTHS, LEVELS, generate_level
+from mirrorgen.levels import BLOCKED, LENGTHS, LEVELS, generate_level
 from mirrorgen.puzzle_io import to_json
 from mirrorgen.render_svg import svg_map
 
@@ -62,6 +62,8 @@ def generate_level_json(level: str, length: str, party_size: int, seed: int, pro
     the settings that made it under "settings", so the custom form can show and repeat them."""
     if level not in LEVELS or length not in LENGTHS or not 1 <= int(party_size) <= 8:
         return json.dumps({"error": f"Pick a difficulty ({', '.join(LEVELS)}), a length ({', '.join(LENGTHS)}) and a party of 1–8."})
+    if (level, length) in BLOCKED:
+        return json.dumps({"error": f"{level} rooms can't be {length}: pick a longer length."})
     try:
         p, raw = generate_level(level, length, int(party_size), int(seed), progress)
     except GenerationFailed as e:

@@ -16,10 +16,21 @@ def test_three_difficulties_shifted_down_one():
     assert LEVELS["Hard"]["near_miss_depth"] == 3 and LEVELS["Hard"]["order_traps"] == 1  # the old Brutal
 
 
+def test_hard_and_short_is_not_offered():
+    # user, 2026-12-17: "I'm fine for hard and short to be disabled. it's a tough combo"
+    from mirrorgen.levels import BLOCKED
+
+    assert ("Hard", "Short") in BLOCKED
+    with pytest.raises(ValueError):
+        level_settings("Hard", "Short", 4, 1)
+
+
 @pytest.mark.parametrize("level", list(LEVELS))
 @pytest.mark.parametrize("length", list(LENGTHS))
 @pytest.mark.parametrize("party", [1, 2, 4, 6])
 def test_random_settings_are_valid_and_keep_the_choices(level, length, party):
+    if (level, length) in {("Hard", "Short")}:
+        return
     for seed in range(1, 21):
         raw = level_settings(level, length, party, seed)
         config = parse_config(raw)  # raises on anything invalid
