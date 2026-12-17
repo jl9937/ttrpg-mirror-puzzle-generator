@@ -18,10 +18,10 @@ const LEVELS = {
 // Pieces each level suggests when you pick it (you can change them; the checks above still decide
 // how hard the room really is). Brutal also adds a fixed mirror if there is none: a free bend to plan around.
 const LEVEL_PIECES = {
-  Easy:   { trap_crystals: 2, filters: 0, decoys: 0, pits: 0, glass: 0, platforms: 0 },
-  Medium: { trap_crystals: 3, filters: 1, decoys: 0, pits: 0, glass: 1, platforms: 0 },
-  Hard:   { trap_crystals: 4, filters: 1, decoys: 1, pits: 1, glass: 1, platforms: 0 },
-  Brutal: { trap_crystals: 5, filters: 1, decoys: 1, pits: 2, glass: 1, platforms: 1 },
+  Easy:   { trap_crystals: 2, decoy_mirrors: 0, filters: 0, decoys: 0, pits: 0, glass: 0, platforms: 0 },
+  Medium: { trap_crystals: 3, decoy_mirrors: 0, filters: 1, decoys: 0, pits: 0, glass: 1, platforms: 0 },
+  Hard:   { trap_crystals: 3, decoy_mirrors: 0, filters: 1, decoys: 1, pits: 1, glass: 1, platforms: 0 },
+  Brutal: { trap_crystals: 4, decoy_mirrors: 1, filters: 1, decoys: 1, pits: 2, glass: 1, platforms: 1 },
 };
 
 // Encounter length: how long carrying out the answer takes in combat, apart from how hard it is to find.
@@ -48,6 +48,7 @@ const FIELDS = [
   ["pieces", "platforms", "Platforms (each with a plate that lowers it)", "int", { min: 0, max: 2 }],
   ["pieces", "gates", "Gates (each with a plate that opens it)", "int", { min: 0, max: 2, help: "Needs the two rooms or partition shape." }],
   ["pieces", "filters", "Stained glass (colour filters)", "int", { min: 0, max: 3, help: "The first one colours the beam the target needs, and makes the exit a coloured door." }],
+  ["pieces", "decoy_mirrors", "Decoy fixed mirrors", "int", { min: 0, max: 2, help: "Fixed mirrors the answer doesn't use, where a wrong idea sends the beam." }],
   ["pieces", "decoys", "Decoy crystals", "int", { min: 0, max: 2, help: "Needs stained glass." }],
   ["pieces", "trap_crystals", "Trap crystals", "int", { min: 0, max: 12 }],
   ["pieces", "enemies", "Enemies to place", "int", { min: 0, max: 12 }],
@@ -165,7 +166,7 @@ function suggestPieces(level) {
   const note = $("hint");
   note.replaceChildren();
   const p = document.createElement("div");
-  p.textContent = `${level} also set the trap crystals, stained glass, decoys, pits, glass and platforms${level === "Brutal" ? " and added a fixed mirror" : ""}. Change them if the room should look different.`;
+  p.textContent = `${level} also set the trap crystals, decoy fixed mirrors, stained glass, decoys, pits, glass and platforms${level === "Brutal" ? " and added a fixed mirror" : ""}. Change them if the room should look different.`;
   note.appendChild(p);
 }
 

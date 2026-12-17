@@ -122,7 +122,10 @@ difficulty range.
 `[pieces]` counts mirrors by type: `movable_mirrors` (pushed), `track_mirrors`
 (slide on a track), `pivot_mirrors` (turn in place, never pushed) and
 `static_mirrors` (fixed). `turnable_mirrors` says how many of the movable and
-track mirrors the party can also turn (default 1); the rest keep their facing.
+track mirrors the party can also turn (default 0); the rest keep their facing.
+The presets use push-only and turn-only mirrors, never push-and-turn.
+`decoy_mirrors` adds fixed mirrors the answer doesn't use, placed where a wrong
+idea sends the beam.
 Instead of the counts you can give named types:
 
 ```toml
@@ -159,8 +162,17 @@ misses that fail after this many mirrors). How long the encounter takes is
 separate: `min_rounds`/`max_rounds` and `min_actions`/`max_actions`, which the
 web page sets with its **Encounter length** menu (Short, Normal, Long).
 On the page, picking a level also suggests pieces: more trap crystals, stained
-glass, decoys, pits and glass as the level rises, a platform and a fixed mirror
-at Brutal. You can change them; the level's checks still decide how hard the
+glass, decoys, pits and glass as the level rises; at Brutal, a platform, a
+fixed mirror the answer uses and a decoy fixed mirror it doesn't.
+
+Pieces are placed to make the party think (from a review of a Brutal room,
+2026-12-17):
+
+- Trap crystals sit only where the beam ends in a tempting layout: part of the
+  answer built in any order, plus one wrong push or turn.
+- Stained glass is on the solved beam, never the starting one.
+- A platform's plate is in the beam, while someone stands on it, in some order
+  of work: step on it too soon and get hit. You can change them; the level's checks still decide how hard the
 room is to work out. The
 presets are Hard and Long, except `mixed` and `doors`, which ask for fewer near
 misses so they generate in reasonable time.

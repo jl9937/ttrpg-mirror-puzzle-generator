@@ -10,7 +10,7 @@ from mirrorgen.beam import trace
 from mirrorgen.board import Terrain, parse_ascii
 from mirrorgen.cli import main
 from mirrorgen.config import ConfigError, GenConfig, load_config, parse_config
-from mirrorgen.generator import GenerationFailed, beam_spread, fewest_mirrors, generate, idle_cells, idle_terrain
+from mirrorgen.generator import GOAL_NODES, GenerationFailed, beam_spread, fewest_mirrors, generate, idle_cells, idle_terrain
 from mirrorgen.geometry import Diag
 from mirrorgen.plancheck import check_plan
 from mirrorgen.puzzle_io import to_json
@@ -286,7 +286,7 @@ def check_invariants(p, config: GenConfig):
     end = trace(final)
     assert set(end.lit) == {c.id for c in board.crystals if c.role == "target"}
     assert not end.triggered
-    assert search_goal_configs(board, p.rules).configs
+    assert search_goal_configs(board, p.rules, max_nodes=GOAL_NODES).configs  # the generator's own budget
     # the start does not win, light a target or set off a trap
     start = trace(board)
     assert not start.lit and not start.triggered

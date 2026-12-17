@@ -40,8 +40,9 @@ class PieceConfig:
     movable_mirrors: int = 4  # pushed; they can't turn unless counted in turnable_mirrors
     track_mirrors: int = 0
     static_mirrors: int = 0
-    turnable_mirrors: int = 1  # of the movable and track mirrors, how many the party can also turn (as in the presets)
+    turnable_mirrors: int = 0  # of the movable and track mirrors, how many the party can also turn (push-and-turn: off by default)
     pivot_mirrors: int = 0  # turned where they stand, never pushed
+    decoy_mirrors: int = 0  # fixed mirrors the answer doesn't use, where a wrong idea sends the beam
     mirror_types: tuple = ()  # named types (the web page's editor); they set the counts above
     reflective_walls: int = 0
     splitters: int = 0
@@ -227,6 +228,8 @@ def validate(c: GenConfig) -> None:
         raise ConfigError("[pieces] platforms and gates must each be 0–2")
     if p.decoys > 2:
         raise ConfigError("[pieces] decoys must be 0–2")
+    if not 0 <= p.decoy_mirrors <= 2:
+        raise ConfigError("[pieces] decoy_mirrors must be 0–2")
     if p.decoys and not p.filters:
         raise ConfigError("[pieces] decoys are crystals of another colour than the target: set filters >= 1")
     if p.filters > len(FILTER_COLOURS):

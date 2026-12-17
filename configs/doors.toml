@@ -20,8 +20,8 @@ targets = 1
 movable_mirrors = 4
 track_mirrors = 0
 static_mirrors = 0
-turnable_mirrors = 1        # of the movable and track mirrors, how many can also be turned (the rest can't)
-pivot_mirrors = 0           # turned where they stand, never pushed
+turnable_mirrors = 0        # push-and-turn mirrors: off by default (review 2026-12-17: push only or turn only)
+pivot_mirrors = 1           # turned where they stand, never pushed
 reflective_walls = 0
 splitters = 0
 filters = 1
@@ -42,7 +42,7 @@ diagonal_walls_reflect = false
 max_players_on_plates = 2
 
 [difficulty]
-min_actions = 12            # fewest pushes + quarter turns
+min_actions = 10            # fewest pushes + turns (10: a turn-only mirror in the answer takes one action, not several pushes)
 max_actions = 40
 min_mirrors_in_solution = 2
 keep_in_place = 1
