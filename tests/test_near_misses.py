@@ -111,3 +111,33 @@ def test_neighbouring_bends_that_fail_the_same_way_are_one_idea():
     # turning south anywhere along row 3 is "one short": one idea; turning north fails another way
     assert sum(1 for m in near_misses(b) if m.kind == "one short") == 7
     assert deception_score(b) <= 2
+
+
+# --- difficulty by reasoning (agreed with the user 2026-12-17) -----------------------------
+# Easy: working from the light source one redirect at a time solves it, and no trap goes off.
+# Medium: 2-3 near misses that only fail after a few mirrors. Hard/Brutal: more of them, and
+# the plain step-by-step approach must fail (the first idea is not the answer).
+
+from mirrorgen.near_miss import first_idea
+
+
+def test_a_near_miss_knows_how_many_mirrors_go_in_before_it_fails():
+    # one mirror: turning south at D3 or F3 fails as soon as that mirror is placed
+    assert {m.depth for m in near_misses(board())} == {1}
+    assert deception_score(board(), min_depth=2) == 0
+
+
+def test_a_wrong_side_found_only_after_two_mirrors():
+    rows = ["#########", "#@....AB#", ">.......#", "#.......#", "*.......#", "#########"]
+    b = parse_ascii("\n".join(rows), {"A": {"facing": "NE"}, "B": {"facing": "NE"},
+                                      "A5": {"crystals": [{"role": "target", "faces": "S"}]}})
+    late = [m for m in near_misses(b) if m.kind == "wrong side"]
+    assert late and {m.depth for m in late} == {2}  # down, then west into the target's back
+    assert deception_score(b, min_depth=2) >= 1
+
+
+def test_the_first_idea_from_the_light_source():
+    # along the beam from the source: D3 (a near miss that fails at once) comes before E3 (real)
+    assert first_idea(board(), min_depth=1) == "near miss"
+    # counting only near misses that fail after 2+ mirrors, the first idea is the real one
+    assert first_idea(board(), min_depth=2) == "real"

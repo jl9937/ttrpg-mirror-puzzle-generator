@@ -131,3 +131,60 @@ def test_turnable_and_pivot_mirrors_are_generated(seed):
     # the pivot is turned, never moved, and every turn in the plan is of a mirror that can turn
     assert p.final_board().mirrors[pivots[0].id].pos == pivots[0].pos
     assert all(p.board.mirrors[a.mirror_id].turnable for a in p.plan if a.kind == "rotate")
+
+
+# --- difficulty by reasoning ---------------------------------------------------------------
+
+import pytest as _pytest
+
+from mirrorgen.config import ConfigError as _ConfigError
+from mirrorgen.config import parse_config as _parse
+
+
+def test_step_by_step_must_be_works_fails_or_any():
+    assert _parse({"difficulty": {"step_by_step": "works"}}).difficulty.step_by_step == "works"
+    with _pytest.raises(_ConfigError, match="step_by_step"):
+        _parse({"difficulty": {"step_by_step": "maybe"}})
+    with _pytest.raises(_ConfigError, match="max_near_misses"):
+        _parse({"difficulty": {"min_near_misses": 3, "max_near_misses": 2}})
+
+
+def _level(**difficulty):
+    import tomllib
+
+    raw = tomllib.load(open("configs/default.toml", "rb"))
+    raw["difficulty"].update(difficulty)
+    return _parse(raw)
+
+
+def test_an_easy_room_solves_step_by_step_without_traps():
+    from mirrorgen.beam import trace
+    from mirrorgen.generator import generate
+    from mirrorgen.near_miss import deception_score, first_idea
+
+    config = _level(step_by_step="works", min_near_misses=0, max_near_misses=0, near_miss_depth=2,
+                    min_bends=3, min_moved_mirrors=2, min_rounds=1, min_actions=6)
+    p = generate(config, 1)
+    assert first_idea(p.board, 2) == "real"
+    assert deception_score(p.board, min_depth=2) == 0
+    # build the answer from the source in beam order: no trap at any step
+    final = p.final_board()
+    order = list(trace(final.live()).cells)
+    layout = {m.id: m for m in p.board.mirrors.values()}
+    from dataclasses import replace as _replace
+
+    board = p.board
+    for m in sorted((m for m in final.mirrors.values() if m.pos in order and m.id in layout and layout[m.id] != m),
+                    key=lambda m: order.index(m.pos)):
+        board = _replace(board, mirrors={**board.mirrors, m.id: m})
+        assert not trace(board).triggered
+
+
+def test_a_hard_room_hides_the_answer_behind_a_near_miss():
+    from mirrorgen.generator import generate
+    from mirrorgen.near_miss import deception_score, first_idea
+
+    config = _level(step_by_step="fails", min_near_misses=3, near_miss_depth=2)
+    p = generate(config, 1)
+    assert first_idea(p.board, 2) == "near miss"
+    assert deception_score(p.board, min_depth=2) >= 3

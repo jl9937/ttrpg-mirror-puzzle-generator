@@ -15,7 +15,7 @@ the party can push them there, except for the first kind. Kinds, best first:
 """
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from mirrorgen.beam import reflect
 from mirrorgen.board import Board, Terrain
@@ -31,6 +31,10 @@ class NearMiss:
     first: Pos
     turn: Dir
     kind: str
+    # mirrors placed (first bend included) before the failure shows: the route's last mirror for
+    # "one short" (the room runs out), "no stand" and "can't push" (it can't go there), the
+    # route's mirrors for "wrong side" and "misses" (the beam is seen to fail)
+    depth: int = field(default=1, compare=False)
 
 
 def _setup(board: Board):
@@ -156,30 +160,50 @@ def near_misses(board: Board, pushing: bool = True) -> list[NearMiss]:
                     pushed = _search(board, target, p, turn, pushable) if p in reach else {"lit": None}
                     if pushed["lit"] is not None and pushed["lit"] <= n:
                         continue  # a real solution starts this way
-                    found.append(NearMiss(p, turn, "can't push"))
+                    found.append(NearMiss(p, turn, "can't push", max(1, best["lit"] - 1)))
                     continue
                 if best["lit"] == n + 1:
-                    kind = "one short"
+                    kind, depth = "one short", n
                 elif best["wrong side"] is not None and best["wrong side"] <= n:
-                    kind = "wrong side"
+                    kind, depth = "wrong side", best["wrong side"]
             if kind is None:
                 lb = _search(board, target, p, turn, loose)
                 if lb["lit"] is not None and lb["lit"] <= n:
-                    kind = "no stand"
+                    kind, depth = "no stand", max(1, lb["lit"] - 1)
                 elif t in floor_kinds and best["misses"] is not None and best["misses"] <= n:
-                    kind = "misses"
+                    kind, depth = "misses", best["misses"]
             if kind:
-                found.append(NearMiss(p, turn, kind))
+                found.append(NearMiss(p, turn, kind, depth))
         p = (p[0] + e.dir.dx, p[1] + e.dir.dy)
     return found
 
 
-def deception_score(board: Board, pushing: bool = True) -> int | None:
-    """How many different ideas (see `ideas`) lead to a near miss; None for rooms with more
-    than one beam source or target."""
+def deception_score(board: Board, pushing: bool = True, min_depth: int = 1) -> int | None:
+    """How many different ideas (see `ideas`) lead to a near miss that fails only after
+    `min_depth` mirrors or more; None for rooms with more than one beam source or target."""
     if _setup(board) is None:
         return None
-    return len(ideas(near_misses(board, pushing)))
+    return len(ideas([m for m in near_misses(board, pushing) if m.depth >= min_depth]))
+
+
+def first_idea(board: Board, min_depth: int = 1) -> str | None:
+    """What a party working step by step from the light source tries first: the first square
+    along the beam where a mirror starts either a real route or a near miss that fails after
+    `min_depth`+ mirrors. "real" if every way of turning there that looks promising works,
+    "near miss" if one of them is a near miss (the obvious first move is a trap); None if
+    nothing along the beam looks promising, or the room has more than one beam."""
+    if _setup(board) is None:
+        return None
+    misses = {(m.first, m.turn) for m in near_misses(board) if m.depth >= min_depth}
+    any_miss = {(m.first, m.turn) for m in near_misses(board)}
+    real = {k for k in real_routes(board) if k not in any_miss}
+    for p, turn in _first_bends(board):
+        if (p, turn) in misses:
+            return "near miss"
+        if (p, turn) in real:
+            other = (p, turn.reverse)
+            return "near miss" if other in misses else "real"
+    return None
 
 
 def ideas(misses: list[NearMiss]) -> list[list[NearMiss]]:

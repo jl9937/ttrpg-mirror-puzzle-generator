@@ -820,6 +820,41 @@ def _place_enemies(puzzle: Puzzle, count: int, rng: random.Random) -> Puzzle:
     return replace(puzzle, board=replace(board, enemies=enemies))
 
 
+# --- how much reasoning the room takes (difficulty levels, agreed 2026-12-17) ------------------
+
+
+def _check_reasoning(lay: _Layout, board: Board, start: dict, solution: dict, d) -> None:
+    """Near misses between min and max (counting those that fail after `near_miss_depth`+
+    mirrors), and the plain step-by-step approach working or failing as `step_by_step` asks.
+    "works" also means building the real route from the source, one mirror at a time in beam
+    order, never sets off a trap."""
+    from mirrorgen.near_miss import deception_score, first_idea
+
+    if d.min_near_misses or d.max_near_misses < 99:
+        score = deception_score(board, min_depth=d.near_miss_depth)
+        if score is not None and score < d.min_near_misses:
+            raise _Reject("too few near misses")
+        if score is not None and score > d.max_near_misses:
+            raise _Reject("too many near misses")
+    if d.step_by_step == "any":
+        return
+    idea = first_idea(board, d.near_miss_depth)
+    if idea is None:
+        return  # more than one beam: no single path from the source to follow
+    if d.step_by_step == "fails" and idea != "near miss":
+        raise _Reject("the first idea is the answer")
+    if d.step_by_step == "works":
+        if idea != "real":
+            raise _Reject("step by step from the source doesn't work")
+        order = list(trace(lay.board(solution)).cells)
+        on_route = sorted((m for m in solution if solution[m][0] in order), key=lambda m: order.index(solution[m][0]))
+        layout = dict(start)
+        for mid in on_route:
+            layout[mid] = solution[mid]
+            if trace(lay.board(layout)).triggered:
+                raise _Reject("building the route from the source sets off a trap")
+
+
 # --- traps -----------------------------------------------------------------------------------
 
 
@@ -1132,12 +1167,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     if beam.triggered or beam.lit:
         raise _Reject("the start sets off a trap")
 
-    if config.difficulty.min_near_misses:  # cheap: check before the planner runs
-        from mirrorgen.near_miss import deception_score
-
-        score = deception_score(board)
-        if score is not None and score < config.difficulty.min_near_misses:
-            raise _Reject("too few near misses")
+    _check_reasoning(lay, board, start, solution, config.difficulty)  # cheap: before the planner runs
     try:
         puzzle = make_puzzle(board, config.rules, name=config.name, seed=seed, max_nodes=PLAN_NODES, goal_max_nodes=GOAL_NODES, max_layouts=PLAN_LAYOUTS, max_unknown=PLAN_UNKNOWN)
     except NotSolvable:

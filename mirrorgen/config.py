@@ -72,6 +72,9 @@ class DifficultyConfig:
     min_bends: int = 4  # no shortcut: the target needs at least this many mirrors, however they are placed
     min_moved_mirrors: int = 3  # mirrors the party must push or turn
     min_near_misses: int = 3  # first moves that lead to a route that almost works (one beam, one target)
+    max_near_misses: int = 99
+    near_miss_depth: int = 1  # count only near misses that fail after this many mirrors or more
+    step_by_step: str = "any"  # works | fails | any: does turning the beam one mirror at a time from the source solve it?
 
 
 @dataclass(frozen=True)
@@ -242,12 +245,18 @@ def validate(c: GenConfig) -> None:
         raise ConfigError(f"[difficulty] min_moved_mirrors ({d.min_moved_mirrors}) can't be more than the mirrors the party can move or turn ({movable})")
     if isinstance(d.min_spread, bool) or not isinstance(d.min_spread, (int, float)) or not 0 <= d.min_spread <= 1:
         raise ConfigError(f"[difficulty] min_spread must be a number between 0 and 1, not {d.min_spread!r}")
+    if d.step_by_step not in ("works", "fails", "any"):
+        raise ConfigError(f"[difficulty] step_by_step must be 'works', 'fails' or 'any', not {d.step_by_step!r}")
     for f in fields(DifficultyConfig):
         v = getattr(d, f.name)
-        if f.name == "min_spread":
+        if f.name in ("min_spread", "step_by_step"):
             continue
         if not isinstance(v, int) or v < 0:
             raise ConfigError(f"[difficulty] {f.name} must be a whole number >= 0, not {v!r}")
+    if d.min_near_misses > d.max_near_misses:
+        raise ConfigError(f"[difficulty] min_near_misses ({d.min_near_misses}) is more than max_near_misses ({d.max_near_misses})")
+    if d.near_miss_depth < 1:
+        raise ConfigError("[difficulty] near_miss_depth must be at least 1")
     if d.min_actions > d.max_actions:
         raise ConfigError(f"[difficulty] min_actions ({d.min_actions}) is more than max_actions ({d.max_actions})")
     if not 1 <= d.min_mirrors_in_solution <= p.movable_mirrors + p.track_mirrors:

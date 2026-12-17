@@ -142,6 +142,25 @@ work. While it generates it shows the attempt count and the most common reason
 rooms are rejected; if it gives up, it says what to loosen. The settings live
 in the page address, so a reload or a bookmark keeps them.
 
+### Difficulty levels
+
+Difficulty is how much working out a room takes, not how many pushes it needs.
+
+| Level | What the party faces |
+|---|---|
+| Easy | Turning the beam one mirror at a time from the light source works, and no trap goes off on the way |
+| Medium | 2–3 routes look right until a few mirrors are in place |
+| Hard | 3 or more such routes, and the first idea from the light source is one of them |
+| Brutal | 5 or more, and the first idea is wrong |
+
+The settings behind them are `step_by_step` (`works`, `fails` or `any`),
+`min_near_misses`, `max_near_misses` and `near_miss_depth` (count only near
+misses that fail after this many mirrors). How long the encounter takes is
+separate: `min_rounds`/`max_rounds` and `min_actions`/`max_actions`, which the
+web page sets with its **Encounter length** menu (Short, Normal, Long). The
+presets are Hard and Long, except `mixed` and `doors`, which ask for fewer near
+misses so they generate in reasonable time.
+
 ### The web page
 
 The page lives in `web/`. `build_site.py` puts it together with the `mirrorgen`

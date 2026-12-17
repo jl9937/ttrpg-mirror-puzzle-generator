@@ -4,12 +4,22 @@
 const SIDES = ["N", "E", "S", "W"];
 const SHAPES = ["rectangle", "octagon", "partition", "l_shape", "cross", "notched", "two_rooms"];
 
-// Difficulty levels: each sets these [difficulty] settings together. "Custom" is any other mix.
+// Difficulty levels (agreed 2026-12-17): how much reasoning the puzzle takes, not how many pushes.
+// Easy: turning the beam one mirror at a time from the source works, and no trap goes off on the way.
+// Medium: 2-3 routes that look right until a few mirrors are in place.
+// Hard: 3+ such routes, and the first idea from the source is one of them.
+// Brutal: 5+, the same. "Custom" is any other mix.
 const LEVELS = {
-  Easy:   { min_rounds: 2, max_rounds: 6,  min_actions: 6,  min_bends: 3, min_moved_mirrors: 2, min_near_misses: 0, min_spread: 0.4 },
-  Medium: { min_rounds: 3, max_rounds: 8,  min_actions: 8,  min_bends: 4, min_moved_mirrors: 3, min_near_misses: 2, min_spread: 0.5 },
-  Hard:   { min_rounds: 5, max_rounds: 10, min_actions: 12, min_bends: 4, min_moved_mirrors: 3, min_near_misses: 3, min_spread: 0.5 },
-  Brutal: { min_rounds: 6, max_rounds: 14, min_actions: 14, min_bends: 4, min_moved_mirrors: 4, min_near_misses: 3, min_spread: 0.5 },
+  Easy:   { step_by_step: "works", min_near_misses: 0, max_near_misses: 0,  near_miss_depth: 2, min_bends: 3, min_moved_mirrors: 2 },
+  Medium: { step_by_step: "any",   min_near_misses: 2, max_near_misses: 3,  near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 3 },
+  Hard:   { step_by_step: "fails", min_near_misses: 3, max_near_misses: 99, near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 3 },
+  Brutal: { step_by_step: "fails", min_near_misses: 5, max_near_misses: 99, near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 4 },
+};
+// Encounter length: how long carrying out the answer takes in combat, apart from how hard it is to find.
+const LENGTHS = {
+  Short:  { min_rounds: 1, max_rounds: 5,  min_actions: 6,  max_actions: 20 },
+  Normal: { min_rounds: 3, max_rounds: 8,  min_actions: 8,  max_actions: 30 },
+  Long:   { min_rounds: 5, max_rounds: 10, min_actions: 12, max_actions: 40 },  // as the presets
 };
 
 // One entry per setting: [section, key, label, kind, options]. kind: int | num | multi | select | bool | pair.
@@ -45,12 +55,15 @@ const FIELDS = [
   ["rules", "diagonal_walls_reflect", "Angled walls reflect", "bool", { advanced: true, box: "pieces" }],
 
   ["difficulty", "party_size", "Party size", "int", { min: 1, max: 8 }],
+  ["difficulty", "step_by_step", "Step by step from the light source", "select", { choices: ["works", "fails", "any"], advanced: true, help: "works: placing mirrors one at a time along the beam solves it, with no trap on the way. fails: the first idea is a near miss." }],
+  ["difficulty", "min_near_misses", "Near misses", "int", { min: 0, max: 8, advanced: true, help: "Different first moves that lead to a route that almost works. 0 turns the check off." }],
+  ["difficulty", "max_near_misses", "Most near misses", "int", { min: 0, max: 99, advanced: true }],
+  ["difficulty", "near_miss_depth", "A near miss fails after this many mirrors", "int", { min: 1, max: 4, advanced: true, help: "Near misses that fail sooner don't count." }],
   ["difficulty", "min_rounds", "Fewest combat rounds", "int", { min: 1, max: 20, advanced: true, help: "Rounds for the party to carry out the answer, once they know it." }],
   ["difficulty", "max_rounds", "Most combat rounds", "int", { min: 1, max: 20, advanced: true }],
   ["difficulty", "min_actions", "Fewest pushes and turns", "int", { min: 0, max: 60, advanced: true }],
   ["difficulty", "min_bends", "Fewest mirrors any answer needs", "int", { min: 0, max: 8, advanced: true, help: "No shortcut: however the party places mirrors, the beam needs at least this many to reach the target." }],
   ["difficulty", "min_moved_mirrors", "Mirrors the party must move", "int", { min: 0, max: 8, advanced: true, help: "Pushed or turned in the cheapest answer." }],
-  ["difficulty", "min_near_misses", "Near misses", "int", { min: 0, max: 8, advanced: true, help: "Different first moves that lead to a route that almost works. 0 turns the check off." }],
   ["difficulty", "min_spread", "Beam spread (0–1)", "num", { min: 0, max: 1, step: 0.05, advanced: true, help: "How far the solved beam must reach across the room, both ways." }],
   ["difficulty", "min_mirrors_in_solution", "Mirrors the answer must use", "int", { min: 1, max: 8, advanced: true }],
   ["difficulty", "max_actions", "Most pushes and turns", "int", { min: 0, max: 60, advanced: true }],
@@ -62,10 +75,13 @@ const BOXES = { room: "Room", pieces: "Pieces and rules", difficulty: "Difficult
 
 // What to loosen when a reason keeps rejecting rooms (generator.py's _Reject messages).
 const HINTS = [
-  ["near misses", "Lower Near misses (Difficulty → More), or pick an easier level."],
-  ["too easy", "Add a mirror that can move, or pick an easier level."],
-  ["too few combat rounds", "Add a mirror that can move, or pick an easier level."],
-  ["too many combat rounds", "Raise Most combat rounds, or use fewer mirrors."],
+  ["near misses", "Pick an easier level, or lower Near misses (Difficulty → More). More mirrors give more routes to go wrong."],
+  ["first idea is the answer", "Pick Medium, or add a mirror: more mirrors give more routes to go wrong."],
+  ["step by step", "Pick Medium, or use fewer trap crystals and inside walls."],
+  ["sets off a trap", "Use fewer trap crystals, or pick Medium."],
+  ["too easy", "Pick a shorter encounter length, or add a mirror that can move."],
+  ["too few combat rounds", "Pick a shorter encounter length, or add a mirror that can move."],
+  ["too many combat rounds", "Pick a longer encounter length, or use fewer mirrors."],
   ["too hard", "Raise Most pushes and turns, or use fewer mirrors."],
   ["shortcut", "The room leaves too little space for a long beam route. Use fewer inside walls (partition and two rooms already have a wall: 2 or fewer), fewer track mirrors or stone pillars, or lower Fewest mirrors any answer needs."],
   ["no place for a gate", "Use the two rooms or partition shape, or set Gates to 0."],
@@ -110,22 +126,30 @@ function buildForm() {
 }
 
 function levelElement() {
-  const div = document.createElement("div");
-  div.className = "field";
-  div.innerHTML = `<span>Level<small>Sets the settings under More together. Change any of them and this says Custom.</small></span>
-    <select id="level">${[...Object.keys(LEVELS), "Custom"].map((l) => `<option>${l}</option>`).join("")}</select>`;
-  div.querySelector("select").addEventListener("change", (e) => {
-    const set = LEVELS[e.target.value];
-    if (!set) return;
-    for (const [k, v] of Object.entries(set)) $(`difficulty.${k}`).value = v;
-    changed();
-  });
-  return div;
+  const frag = document.createDocumentFragment();
+  const menu = (id, label, help, table) => {
+    const div = document.createElement("div");
+    div.className = "field";
+    div.innerHTML = `<span>${label}<small>${help}</small></span>
+      <select id="${id}">${[...Object.keys(table), "Custom"].map((l) => `<option>${l}</option>`).join("")}</select>`;
+    div.querySelector("select").addEventListener("change", (e) => {
+      const set = table[e.target.value];
+      if (!set) return;
+      for (const [k, v] of Object.entries(set)) $(`difficulty.${k}`).value = v;
+      changed();
+    });
+    frag.appendChild(div);
+  };
+  menu("level", "Level", "How much working out it takes. Easy: solve it one mirror at a time from the light source. Medium: 2–3 routes look right until a few mirrors are in. Hard and Brutal: more of them, and the first idea is wrong.", LEVELS);
+  menu("length", "Encounter length", "How long carrying out the answer takes, in combat rounds and pushes.", LENGTHS);
+  return frag;
 }
 
 function matchLevel() {
-  const level = Object.keys(LEVELS).find((l) => Object.entries(LEVELS[l]).every(([k, v]) => Number($(`difficulty.${k}`).value) === v));
-  $("level").value = level || "Custom";
+  const same = (k, v) => String($(`difficulty.${k}`).value) === String(v);
+  const find = (table) => Object.keys(table).find((l) => Object.entries(table[l]).every(([k, v]) => same(k, v)));
+  $("level").value = find(LEVELS) || "Custom";
+  $("length").value = find(LENGTHS) || "Custom";
 }
 
 function fieldElement(sec, key, label, kind, opt) {
@@ -720,10 +744,10 @@ async function main() {
   // The level and preset menus have their own handlers: if they counted as an edit, the level
   // would be worked out again from the old values before the new level is applied.
   $("settings").addEventListener("input", (e) => {
-    if (e.target.id !== "level" && e.target.id !== "preset") changed();
+    if (!["level", "length", "preset"].includes(e.target.id)) changed();
   });
   $("settings").addEventListener("change", (e) => {
-    if (e.target.id !== "level" && e.target.id !== "preset") changed();
+    if (!["level", "length", "preset"].includes(e.target.id)) changed();
   });
   $("random-settings").addEventListener("click", randomSettings);
   $("settings").addEventListener("submit", generate);
