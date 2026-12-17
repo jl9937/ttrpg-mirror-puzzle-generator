@@ -188,6 +188,11 @@ Pieces are placed to make the party think (from a review of a Hard room,
 - Glass is a window of 2–4 squares in an inside wall.
 - The target crystal lights from any open side. It is usually set into a wall
   (an inside wall too) and sometimes stands free mid-room, solid like a pillar.
+- At Hard (designed rooms, a prototype): working back from the target must
+  mislead as well; routes that miss the stained glass count as near misses (wrong
+  colour); glass goes where wrong routes leave the answer; a gate's plate goes
+  where some order of work sends the beam; a decoy fixed mirror goes only where
+  wrong routes go; and two part-built orders set off traps.
 - At Hard, near misses hold up for 3 mirrors before they fail, the decoy fixed
   mirror goes where the most wrong routes lean on it, and building the right
   answer in a wrong order sets off a trap (`order_traps`). You can change them; the level's checks still decide how hard the

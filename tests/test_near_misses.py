@@ -180,3 +180,31 @@ def test_working_back_is_real_when_the_first_square_back_works():
     rows = ["#########", "#@......#", "#.....A.#", ">.......#", "####*####"]  # E4 is the first square back
     b = parse_ascii("\n".join(rows), {"A": {"facing": "NE"}, "E5": {"crystals": [{"role": "target", "faces": "S"}]}})
     assert backward_idea(b) == "real"
+
+
+# ---- colour (review 2026-12-17: glass the beam passes anyway decides nothing) ----------------
+
+def test_a_route_that_misses_the_stained_glass_is_a_wrong_colour_near_miss():
+    from mirrorgen.near_miss import real_routes
+
+    # the target wants gold; the glass is at E4, below the real bend at E3. Turning south at E3
+    # passes it. A route that reaches E6 without the glass arrives green.
+    rows = ["#########", "#@..B.C.#", ">.......#", "#..o..A.#", "#..o$...#", "#.......#", "####*####"]  # pillars keep column C from row 4 and 5
+    pieces = {"A": {"facing": "NE"}, "B": {"facing": "NE"}, "C": {"facing": "NE"}, "E5": {"filter": "gold"},
+              "E7": {"crystals": [{"role": "target", "faces": "S", "colour": "gold"}]}}
+    b = parse_ascii("\n".join(rows), pieces)
+    found = {(m.first, m.turn, m.kind) for m in near_misses(b)}
+    # down column E from E3 passes the glass: real. Down at C3, east along row 6, south at E6:
+    # 3 mirrors, and green
+    assert (c("E3"), Dir.S) in real_routes(b)
+    assert any(kind == "wrong colour" for _, _, kind in found)
+
+
+def test_without_a_colour_the_same_route_is_real():
+    from mirrorgen.near_miss import real_routes
+
+    rows = ["#########", "#@..B.C.#", ">.......#", "#..o..A.#", "#..o....#", "#.......#", "####*####"]
+    pieces = {"A": {"facing": "NE"}, "B": {"facing": "NE"}, "C": {"facing": "NE"}, "E7": {"crystals": [{"role": "target", "faces": "S"}]}}
+    b = parse_ascii("\n".join(rows), pieces)
+    assert not any(m.kind == "wrong colour" for m in near_misses(b))
+    assert (c("C3"), Dir.S) in real_routes(b)

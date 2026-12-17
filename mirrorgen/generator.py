@@ -37,7 +37,7 @@ from mirrorgen.board import Board, Enemy, Mirror, Terrain, parse_ascii
 from mirrorgen.config import FILTER_COLOURS, DifficultyConfig, GenConfig
 from mirrorgen.geometry import Diag, Dir, Pos, label_to_pos, pos_to_label
 from mirrorgen.puzzle import NotSolvable, Puzzle, make_puzzle
-from mirrorgen.near_miss import backward_idea, deception_score, first_idea, plant_lures, real_routes
+from mirrorgen.near_miss import backward_idea, reversed_boards, deception_score, first_idea, plant_lures, real_routes
 from mirrorgen.pushing import PushMap, rotation_steps
 from mirrorgen.safety import _apply
 from mirrorgen.solver import search_goal_configs
@@ -730,16 +730,24 @@ def _scatter_near(lay: _Layout, rng: random.Random, ch: str, count: int, beam_ce
         lay.put(c, ch)
 
 
-def _plant_lures(lay: _Layout, solution: dict, taken: set[Pos], want: int, rng: random.Random, most: int = 6) -> None:
+def _plant_lures(lay: _Layout, solution: dict, taken: set[Pos], want: int, rng: random.Random, most: int = 6,
+                 backward: bool = False) -> None:
     """Pits on the last turn of other routes that would work, so they look right until the
-    last mirror has nowhere to stand (near_miss.plant_lures)."""
+    last mirror has nowhere to stand (near_miss.plant_lures). With `backward`, also for a party
+    working back from the target: false routes planted in the room run backwards."""
     openings = {c for o in _gaps(lay, widest=8) for c in o}
     keep = taken | openings | lay.reserved | {lay.room.entry}
     keep |= {c for c in _beside({lay.room.entry})}
     board = lay.board(solution)
-    for c in plant_lures(board, keep, want, rng, most):
-        if lay.char(c) == ".":
-            lay.put(c, "_")
+    planted = [c for c in plant_lures(board, keep, want, rng, most) if lay.char(c) == "."]
+    for c in planted:
+        lay.put(c, "_")
+    if backward:
+        for rev in reversed_boards(lay.board(solution)):
+            for c in plant_lures(rev, keep, want, rng, max(0, most - len(planted))):
+                if lay.char(c) == ".":
+                    lay.put(c, "_")
+                    planted.append(c)
 
 
 def _move_idle_pillars(lay: _Layout, start: dict, solution: dict, rng: random.Random) -> None:
@@ -1686,7 +1694,8 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     taken = {q for q, _ in solution.values()}
     _scatter_near(lay, rng, "_", p.pits, solved_cells, taken)
     if route and config.difficulty.min_near_misses:
-        _plant_lures(lay, solution, taken, config.difficulty.min_near_misses, rng, most=2 if p.gates else 6)
+        _plant_lures(lay, solution, taken, config.difficulty.min_near_misses, rng, most=2 if p.gates else 6,
+                     backward=config.difficulty.design)
 
     start = _scramble_enough(lay, solution, used, tracks, config, rng, turnable, pivots)
     for mid in sorted(tracks):

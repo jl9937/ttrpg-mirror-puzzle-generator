@@ -9,6 +9,8 @@ the party can push them there, except for the first kind. Kinds, best first:
 - "can't push": it would work, but no mirror can be pushed to one of the squares it needs
   (each mirror on its own, from its start; a lower bound, as in the planner);
 - "one short": lighting the target this way needs one mirror more than the room has;
+- "wrong colour": it reaches the target on a side that lights it, but missed the stained glass
+  that gives the colour the target needs (review 2026-12-17);
 - "wrong side": the beam reaches the target, but on a side that doesn't light it;
 - "no stand": it would work, but a mirror would have to stand on a pit or glass wall;
 - "misses": the beam ends against something at most 2 squares from the target.
@@ -22,7 +24,7 @@ from mirrorgen.board import Board, Terrain
 from mirrorgen.geometry import Dir, Pos
 from mirrorgen.pushing import PushMap
 
-KINDS = ("can't push", "one short", "wrong side", "no stand", "misses")
+KINDS = ("can't push", "one short", "wrong colour", "wrong side", "no stand", "misses")
 MISS_DISTANCE = 2
 
 
@@ -68,29 +70,43 @@ def _context(board: Board):
     return ctx
 
 
-def _search(board: Board, target, start: Pos, d0: Dir, stands: set):
-    """0-1 search from a mirror at `start` sending the beam `d0` (cost 1). Returns the cheapest
-    cost to light the target, to reach it on a wrong side, and to end the beam near it."""
+def _colour_at(board: Board, p: Pos) -> str:
+    """The beam's colour on square `p` of the first ray (after any stained glass before it)."""
+    e = board.emitters[0]
+    colour, q = e.colour, (e.pos[0] + e.dir.dx, e.pos[1] + e.dir.dy)
+    while q != p:
+        colour = board.filters.get(q, colour)
+        q = (q[0] + e.dir.dx, q[1] + e.dir.dy)
+    return board.filters.get(p, colour)
+
+
+def _search(board: Board, target, start: Pos, d0: Dir, stands: set, colour: str | None = None):
+    """0-1 search from a mirror at `start` sending the beam `d0` (cost 1), in `colour`. Returns
+    the cheapest cost to light the target, to reach a lit side in the wrong colour, to reach it on
+    a wrong side, and to end the beam near it."""
     fixed, stop, no_turn, pivots = _context(board)
-    best = {"lit": None, "wrong side": None, "misses": None, "turns": None}
+    filters = board.filters
+    want = target.colour
+    best = {"lit": None, "wrong colour": None, "wrong side": None, "misses": None, "turns": None}
     parent = {}
 
     def note(k, cost):
         if best[k] is None or cost < best[k]:
             best[k] = cost
 
-    dist = {(start, d0): 1}
-    queue = deque([(1, start, d0)])
+    c0 = colour if want else None  # colour only matters when the target asks for one
+    dist = {(start, d0, c0): 1}
+    queue = deque([(1, start, d0, c0)])
     tx, ty = target.pos
     while queue:
-        cost, pos, d = queue.popleft()
-        if dist.get((pos, d)) != cost:
+        cost, pos, d, col = queue.popleft()
+        if dist.get((pos, d, col)) != cost:
             continue
         p = (pos[0] + d.dx, pos[1] + d.dy)
         if p == target.pos:
-            k = "lit" if d in target.faces else "wrong side"
+            k = "wrong side" if d not in target.faces else "lit" if want is None or col == want else "wrong colour"
             if k == "lit" and (best["lit"] is None or cost < best["lit"]):
-                turns, s_ = [], (pos, d)
+                turns, s_ = [], (pos, d, col)
                 while s_ is not None:
                     prev = parent.get(s_)
                     if prev is None or prev[1] != s_[1]:
@@ -114,11 +130,12 @@ def _search(board: Board, target, start: Pos, d0: Dir, stands: set):
             moves.append((cost, d))
             if p not in no_turn and stands(p):
                 moves += [(cost + 1, d.cw), (cost + 1, d.ccw)]
+        ncol = filters.get(p, col) if want else None
         for c, nd in moves:
-            if c < dist.get((p, nd), 99):
-                dist[(p, nd)] = c
-                parent[(p, nd)] = (pos, d)
-                (queue.appendleft if c == cost else queue.append)((c, p, nd))
+            if c < dist.get((p, nd, ncol), 99):
+                dist[(p, nd, ncol)] = c
+                parent[(p, nd, ncol)] = (pos, d, col)
+                (queue.appendleft if c == cost else queue.append)((c, p, nd, ncol))
     return best
 
 
@@ -152,22 +169,25 @@ def near_misses(board: Board, pushing: bool = True) -> list[NearMiss]:
     while board.in_bounds(p) and board.terrain_at(p) not in blocked and p not in fixed \
             and p not in board.crystals_at and p not in board.raised_platforms:
         t = board.terrain_at(p)
+        colour = _colour_at(board, p)
         for turn in (e.dir.cw, e.dir.ccw):
             kind = None
             if t in floor_kinds:
-                best = _search(board, target, p, turn, floor)
+                best = _search(board, target, p, turn, floor, colour)
                 if best["lit"] is not None and best["lit"] <= n:
-                    pushed = _search(board, target, p, turn, pushable) if p in reach else {"lit": None}
+                    pushed = _search(board, target, p, turn, pushable, colour) if p in reach else {"lit": None}
                     if pushed["lit"] is not None and pushed["lit"] <= n:
                         continue  # a real solution starts this way
                     found.append(NearMiss(p, turn, "can't push", max(1, best["lit"] - 1)))
                     continue
                 if best["lit"] == n + 1:
                     kind, depth = "one short", n
+                elif best["wrong colour"] is not None and best["wrong colour"] <= n:
+                    kind, depth = "wrong colour", best["wrong colour"]
                 elif best["wrong side"] is not None and best["wrong side"] <= n:
                     kind, depth = "wrong side", best["wrong side"]
             if kind is None:
-                lb = _search(board, target, p, turn, loose)
+                lb = _search(board, target, p, turn, loose, colour)
                 if lb["lit"] is not None and lb["lit"] <= n:
                     kind, depth = "no stand", max(1, lb["lit"] - 1)
                 elif t in floor_kinds and best["misses"] is not None and best["misses"] <= n:
@@ -247,7 +267,7 @@ def real_routes(board: Board) -> dict:
 
     out = {}
     for p, turn in _first_bends(board):
-        best = _search(board, target, p, turn, floor)
+        best = _search(board, target, p, turn, floor, _colour_at(board, p))
         if best["lit"] is not None and best["lit"] <= n:
             out[(p, turn)] = best["turns"]
     return out
