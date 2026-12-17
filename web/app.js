@@ -15,6 +15,15 @@ const LEVELS = {
   Hard:   { step_by_step: "fails", min_near_misses: 3, max_near_misses: 99, near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 3 },
   Brutal: { step_by_step: "fails", min_near_misses: 5, max_near_misses: 99, near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 4 },
 };
+// Pieces each level suggests when you pick it (you can change them; the checks above still decide
+// how hard the room really is). Brutal also adds a fixed mirror if there is none: a free bend to plan around.
+const LEVEL_PIECES = {
+  Easy:   { trap_crystals: 2, filters: 0, decoys: 0, pits: 0, glass: 0, platforms: 0 },
+  Medium: { trap_crystals: 3, filters: 1, decoys: 0, pits: 0, glass: 1, platforms: 0 },
+  Hard:   { trap_crystals: 4, filters: 1, decoys: 1, pits: 1, glass: 1, platforms: 0 },
+  Brutal: { trap_crystals: 5, filters: 1, decoys: 1, pits: 2, glass: 1, platforms: 1 },
+};
+
 // Encounter length: how long carrying out the answer takes in combat, apart from how hard it is to find.
 const LENGTHS = {
   Short:  { min_rounds: 1, max_rounds: 5,  min_actions: 6,  max_actions: 20 },
@@ -127,7 +136,7 @@ function buildForm() {
 
 function levelElement() {
   const frag = document.createDocumentFragment();
-  const menu = (id, label, help, table) => {
+  const menu = (id, label, help, table, then = () => {}) => {
     const div = document.createElement("div");
     div.className = "field";
     div.innerHTML = `<span>${label}<small>${help}</small></span>
@@ -136,13 +145,27 @@ function levelElement() {
       const set = table[e.target.value];
       if (!set) return;
       for (const [k, v] of Object.entries(set)) $(`difficulty.${k}`).value = v;
+      then(e.target.value);
       changed();
     });
     frag.appendChild(div);
   };
-  menu("level", "Level", "How much working out it takes. Easy: solve it one mirror at a time from the light source. Medium: 2–3 routes look right until a few mirrors are in. Hard and Brutal: more of them, and the first idea is wrong.", LEVELS);
+  menu("level", "Level", "How much working out it takes. Easy: solve it one mirror at a time from the light source. Medium: 2–3 routes look right until a few mirrors are in. Hard and Brutal: more of them, and the first idea is wrong. Picking a level also suggests pieces; change them as you like.", LEVELS, suggestPieces);
   menu("length", "Encounter length", "How long carrying out the answer takes, in combat rounds and pushes.", LENGTHS);
   return frag;
+}
+
+function suggestPieces(level) {
+  for (const [k, v] of Object.entries(LEVEL_PIECES[level] || {})) $(`pieces.${k}`).value = v;
+  if (level === "Brutal") {
+    const types = [...$("types").querySelectorAll("tr")].map(readTypeRow);
+    if (!types.some((t) => !t.push && !t.turn && !t.track && t.count > 0)) $("types").appendChild(typeRow({ name: "Fixed mirror", count: 1 }));
+  }
+  const note = $("hint");
+  note.replaceChildren();
+  const p = document.createElement("div");
+  p.textContent = `${level} also set the trap crystals, stained glass, decoys, pits, glass and platforms${level === "Brutal" ? " and added a fixed mirror" : ""}. Change them if the room should look different.`;
+  note.appendChild(p);
 }
 
 function matchLevel() {

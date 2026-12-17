@@ -157,7 +157,11 @@ The settings behind them are `step_by_step` (`works`, `fails` or `any`),
 `min_near_misses`, `max_near_misses` and `near_miss_depth` (count only near
 misses that fail after this many mirrors). How long the encounter takes is
 separate: `min_rounds`/`max_rounds` and `min_actions`/`max_actions`, which the
-web page sets with its **Encounter length** menu (Short, Normal, Long). The
+web page sets with its **Encounter length** menu (Short, Normal, Long).
+On the page, picking a level also suggests pieces: more trap crystals, stained
+glass, decoys, pits and glass as the level rises, a platform and a fixed mirror
+at Brutal. You can change them; the level's checks still decide how hard the
+room is to work out. The
 presets are Hard and Long, except `mixed` and `doors`, which ask for fewer near
 misses so they generate in reasonable time.
 
