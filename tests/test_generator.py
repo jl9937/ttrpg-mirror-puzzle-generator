@@ -386,3 +386,29 @@ def test_push_estimate_counts_pushes_and_turns_to_put_each_mirror_back():
     # A at D4 must go back to D3 (one push north from D5) facing SE (one quarter turn)
     assert push_estimate(board, {"A": ((3, 2), Diag.SE)}) == 2
     assert push_estimate(board, {"A": ((3, 3), Diag.NE)}) == 0
+
+
+# --- loosening (user, 2026-12-17: "if we can't find a room in 250, we should loosen something") --
+
+
+def test_after_relax_after_failures_the_generator_loosens_what_blocks_it():
+    from mirrorgen.generator import _loosen
+
+    config = cfg(difficulty={"min_near_misses": 6}, room={"interior_walls": 3})
+    looser, what = _loosen(config, "too few near misses")
+    assert looser.difficulty.min_near_misses == 5 and "near misses" in what.lower()
+    looser, what = _loosen(config, "no winding route without a shortcut")
+    assert looser.room.interior_walls == 2 and "walls" in what.lower()
+
+
+def test_generate_reports_what_it_loosened():
+    relaxed = []
+    config = cfg(difficulty={"min_near_misses": 20, "max_attempts": 600, "relax_after": 15})  # 20: never met as it is
+    p = generate(config, 1, relaxed=relaxed)
+    assert p is not None and any("near misses" in r.lower() for r in relaxed)
+
+
+def test_relax_after_zero_never_loosens():
+    config = cfg(difficulty={"min_actions": 60, "max_actions": 60, "max_attempts": 5, "relax_after": 0})
+    with pytest.raises(GenerationFailed):
+        generate(config, 1, relaxed=[])

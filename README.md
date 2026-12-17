@@ -165,6 +165,10 @@ room is to work out. The
 presets are Hard and Long, except `mixed` and `doors`, which ask for fewer near
 misses so they generate in reasonable time.
 
+When a room keeps failing, the web page loosens settings (every 100 failed
+attempts, then everything at once halfway) and says what it changed. The
+command line never does.
+
 ### The web page
 
 The page lives in `web/`. `build_site.py` puts it together with the `mirrorgen`

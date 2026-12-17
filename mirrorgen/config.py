@@ -74,6 +74,7 @@ class DifficultyConfig:
     min_near_misses: int = 3  # first moves that lead to a route that almost works (one beam, one target)
     max_near_misses: int = 99
     near_miss_depth: int = 1  # count only near misses that fail after this many mirrors or more
+    relax_after: int = 100  # web page: after this many failed attempts, loosen what blocks it most (0: never)
     step_by_step: str = "any"  # works | fails | any: does turning the beam one mirror at a time from the source solve it?
 
 

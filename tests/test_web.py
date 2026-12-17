@@ -58,7 +58,7 @@ def test_impossible_settings_say_why_generation_failed():
     raw = fast(preset("default"))
     raw["difficulty"].update(max_attempts=2, min_actions=29, max_actions=30)
     out = json.loads(generate_json(json.dumps(raw)))
-    assert set(out) == {"error", "reasons"} and "attempts" in out["error"]  # reasons: so the page can say what to loosen
+    assert set(out) == {"error", "reasons", "relaxed"} and "attempts" in out["error"]  # reasons: so the page can say what to loosen
 
 
 def test_site_build_has_the_page_the_package_and_the_presets(tmp_path):

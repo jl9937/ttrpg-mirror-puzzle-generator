@@ -61,20 +61,120 @@ class _Reject(Exception):
     pass
 
 
-def generate(config: GenConfig, seed: int, progress=None) -> Puzzle:
-    """`progress(attempt, attempts, top_reason)`, if given, is called after each rejected attempt."""
+def generate(config: GenConfig, seed: int, progress=None, relaxed: list | None = None) -> Puzzle:
+    """`progress(attempt, attempts, top_reason)`, if given, is called after each rejected attempt.
+    With a `relaxed` list, every `relax_after` failed attempts the setting behind the most common
+    rejection since the last loosening is loosened one step (`_loosen`), and what changed is added
+    to the list. Without one (the command line), settings are never changed."""
     rng = random.Random(seed)
     reasons: Counter = Counter()
+    since: Counter = Counter()
     attempts = config.difficulty.max_attempts
+    every = config.difficulty.relax_after
     for i in range(attempts):
         try:
             return _attempt(config, rng, seed)
         except _Reject as r:
             reasons[str(r)] += 1
+            since[str(r)] += 1
             if progress is not None:
                 progress(i + 1, attempts, reasons.most_common(1)[0][0])
+            if relaxed is not None and every and i + 1 == attempts // 2:
+                config, what = _fall_back(config)
+                relaxed.append(what)
+                since.clear()
+            elif relaxed is not None and every and (i + 1) % every == 0:
+                for why, _n in since.most_common():
+                    looser = _loosen(config, why)
+                    if looser is not None:
+                        config, what = looser
+                        relaxed.append(what)
+                        break
+                since.clear()
     detail = ", ".join(f"{why} ×{n}" for why, n in reasons.most_common())
     raise GenerationFailed(f"no puzzle after {attempts} attempts ({detail})", reasons)
+
+
+def _fall_back(config: GenConfig):
+    """Halfway through the attempts with no room: loosen everything at once, to about the web
+    page's Medium level and Normal encounter length in an emptier room."""
+    r, p, d = config.room, config.pieces, config.difficulty
+    looser = replace(
+        config,
+        room=replace(r, interior_walls=min(r.interior_walls, 1)),
+        pieces=replace(p, pillars=min(p.pillars, 4), track_mirrors=0, movable_mirrors=p.movable_mirrors + p.track_mirrors,
+                       trap_crystals=min(p.trap_crystals, 3)),
+        difficulty=replace(d, step_by_step="any", min_near_misses=min(d.min_near_misses, 2), max_near_misses=max(d.max_near_misses, 3),
+                           min_actions=min(d.min_actions, 8), min_rounds=min(d.min_rounds, 3), max_rounds=max(d.max_rounds, 8),
+                           min_spread=min(d.min_spread, 0.4), min_bends=min(d.min_bends, 3)),
+    )
+    return looser, "halfway with no room: everything loosened to about Medium and Normal length (fewer walls, pillars and traps; no track mirrors)"
+
+
+def _loosen(config: GenConfig, why: str):
+    """One step looser for a rejection reason: (new config, what changed), or None if nothing
+    behind that reason can be loosened. Names match the web page's labels."""
+    r, p, d = config.room, config.pieces, config.difficulty
+
+    def room(label, **kw):
+        k, v = next(iter(kw.items()))
+        return replace(config, room=replace(r, **kw)), f"{label} {getattr(r, k)} → {v}"
+
+    def pieces(label, **kw):
+        k, v = next(iter(kw.items()))
+        return replace(config, pieces=replace(p, **kw)), f"{label} {getattr(p, k)} → {v}"
+
+    def diff(label, **kw):
+        k, v = next(iter(kw.items()))
+        return replace(config, difficulty=replace(d, **kw)), f"{label} {getattr(d, k)} → {v}"
+
+    def crowd():  # a less crowded room
+        if p.pillars > 2:
+            return pieces("Stone pillars", pillars=p.pillars // 2)
+        if r.interior_walls > 0:
+            return room("Walls inside the room", interior_walls=r.interior_walls - 1)
+        return None
+
+    if "shortcut" in why:
+        if r.interior_walls > 0:
+            return room("Walls inside the room", interior_walls=r.interior_walls - 1)
+        if p.pillars > 2:
+            return pieces("Stone pillars", pillars=p.pillars // 2)
+        if d.min_bends > 3:
+            return diff("Fewest mirrors any answer needs", min_bends=d.min_bends - 1)
+        return None
+    if "track mirror" in why:
+        if p.track_mirrors > 0:
+            c = replace(config, pieces=replace(p, track_mirrors=p.track_mirrors - 1, movable_mirrors=p.movable_mirrors + 1))
+            return c, "one track mirror became a mirror pillar"
+        return crowd()
+    if "can't turn" in why:
+        if p.turnable_mirrors < p.movable_mirrors + p.track_mirrors:
+            return pieces("Mirrors that can turn", turnable_mirrors=p.turnable_mirrors + 1)
+        return crowd()
+    if "too few near misses" in why and d.min_near_misses > 0:
+        return diff("Near misses", min_near_misses=d.min_near_misses - 1)
+    if "too many near misses" in why:
+        return diff("Most near misses", max_near_misses=d.max_near_misses + 1)
+    if "first idea" in why or "step by step" in why:
+        return diff("Step by step from the light source", step_by_step="any")
+    if "sets off a trap" in why or "trap crystals" in why:
+        if p.trap_crystals > 0:
+            return pieces("Trap crystals", trap_crystals=p.trap_crystals - 1)
+        return None
+    if "too few combat rounds" in why and d.min_rounds > 1:
+        return diff("Fewest combat rounds", min_rounds=d.min_rounds - 1)
+    if "too easy" in why and d.min_actions > 0:
+        return diff("Fewest pushes and turns", min_actions=max(0, d.min_actions - max(2, d.min_actions // 4)))
+    if "too many combat rounds" in why:
+        return diff("Most combat rounds", max_rounds=d.max_rounds + 2)
+    if "too hard" in why:
+        return diff("Most pushes and turns", max_actions=d.max_actions + 5)
+    if "spread" in why and d.min_spread > 0:
+        return diff("Beam spread", min_spread=round(max(0.0, d.min_spread - 0.1), 2))
+    if any(k in why for k in ("planner", "not proven", "crowded", "nowhere")):
+        return crowd()
+    return None
 
 
 # --- building the room ---------------------------------------------------------------------

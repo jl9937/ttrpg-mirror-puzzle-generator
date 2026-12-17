@@ -79,6 +79,7 @@ const FIELDS = [
   ["difficulty", "keep_in_place", "Mirrors that start in place", "int", { min: 0, max: 7, advanced: true }],
   ["difficulty", "speed", "Speed in squares (30 ft = 6)", "int", { min: 2, max: 12, advanced: true }],
   ["difficulty", "max_attempts", "Attempts before giving up", "int", { min: 1, max: 5000, advanced: true }],
+  ["difficulty", "relax_after", "Loosen a setting after this many failures", "int", { min: 0, max: 5000, advanced: true, help: "The setting that blocks most rooms is loosened one step, and the page says which. 0: never." }],
 ];
 const BOXES = { room: "Room", pieces: "Pieces and rules", difficulty: "Difficulty" };
 
@@ -497,6 +498,7 @@ function run() {
 
 function failed(out) {
   setStatus(out.error, true);
+  showRelaxed(out.relaxed);
   const reasons = Object.entries(out.reasons || {}).sort((a, b) => b[1] - a[1]).slice(0, 2);
   const tips = [...new Set(reasons.map(([r]) => hintFor(r)))];
   const hint = $("hint");
@@ -541,8 +543,17 @@ function show(out, fresh = false) {
   for (const b of $("history").querySelectorAll("button")) b.classList.toggle("current", b.dataset.name === out.name);
   if (fresh) {
     setStatus("");
+    showRelaxed(out.relaxed);
     $("result").scrollIntoView({ behavior: "smooth" });
   }
+}
+
+// What the generator loosened to find a room (generator._loosen). The form keeps your settings.
+function showRelaxed(relaxed) {
+  if (!relaxed || !relaxed.length) return;
+  const p = document.createElement("div");
+  p.textContent = `To find a room, the generator loosened: ${relaxed.join("; ")}. Your settings above are unchanged.`;
+  $("hint").appendChild(p);
 }
 
 function drawHistory() {

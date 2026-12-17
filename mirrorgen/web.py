@@ -51,9 +51,10 @@ def generate_json(settings: str, progress=None) -> str:
     except (ValueError, TypeError, ConfigError) as e:
         return json.dumps({"error": str(e)})
     try:
-        p = generate(config, config.seed, progress)
+        relaxed: list[str] = []
+        p = generate(config, config.seed, progress, relaxed=relaxed)
     except GenerationFailed as e:
-        return json.dumps({"error": f"No puzzle with these settings: {e}.", "reasons": dict(e.reasons)})
+        return json.dumps({"error": f"No puzzle with these settings: {e}.", "reasons": dict(e.reasons), "relaxed": relaxed})
     name = f"{p.name}-{p.seed}"
     final = p.final_board()
     est = p.rounds()
@@ -68,6 +69,7 @@ def generate_json(settings: str, progress=None) -> str:
         "rounds": est.rounds,
         "party_size": est.party_size,
         "proven_cheapest": p.proven_cheapest,
+        "relaxed": relaxed,
         "puzzle": to_json(p),
     })
 
