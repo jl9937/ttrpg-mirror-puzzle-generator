@@ -79,7 +79,11 @@ def generate(config: GenConfig, seed: int, progress=None, relaxed: list | None =
             since[str(r)] += 1
             if progress is not None:
                 progress(i + 1, attempts, reasons.most_common(1)[0][0])
-            if relaxed is not None and every and i + 1 == attempts // 2:
+            if relaxed is not None and every and i + 1 == attempts * 3 // 4:
+                config, what = _last_resort(config)
+                relaxed.append(what)
+                since.clear()
+            elif relaxed is not None and every and i + 1 == attempts // 2:
                 config, what = _fall_back(config)
                 relaxed.append(what)
                 since.clear()
@@ -109,6 +113,26 @@ def _fall_back(config: GenConfig):
                            min_spread=min(d.min_spread, 0.4), min_bends=min(d.min_bends, 3)),
     )
     return looser, "halfway with no room: everything loosened to about Medium and Normal length (fewer walls, pillars and traps; no track mirrors)"
+
+
+def _last_resort(config: GenConfig):
+    """Three quarters through the attempts with no room: keep the room's shape and mirrors' number,
+    drop what makes rooms hard to plan (pivots, mirrors that can't turn, platforms, pits, glass,
+    decoys, walls) and ask only for an easy room."""
+    r, p, d = config.room, config.pieces, config.difficulty
+    movable = p.movable_mirrors + p.track_mirrors + p.pivot_mirrors
+    looser = replace(
+        config,
+        room=replace(r, interior_walls=0),
+        pieces=replace(p, movable_mirrors=movable, track_mirrors=0, pivot_mirrors=0, turnable_mirrors=movable,
+                       pillars=min(p.pillars, 2), pits=0, glass=0, platforms=0, decoys=0, trap_crystals=min(p.trap_crystals, 2)),
+        difficulty=replace(d, step_by_step="any", min_near_misses=0, max_near_misses=max(d.max_near_misses, 99),
+                           min_actions=min(d.min_actions, 6), max_actions=max(d.max_actions, 30), min_rounds=1,
+                           max_rounds=max(d.max_rounds, 8), min_spread=min(d.min_spread, 0.3), min_bends=min(d.min_bends, 3),
+                           min_moved_mirrors=min(d.min_moved_mirrors, 3)),
+    )
+    return looser, ("three quarters with no room: last resort, an easy room of the same shape "
+                    "(every mirror pushed and turned; no walls inside, platforms, pits, glass or decoys)")
 
 
 def _loosen(config: GenConfig, why: str):
