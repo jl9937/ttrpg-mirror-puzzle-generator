@@ -40,3 +40,11 @@ figcaption { font-weight: 600; margin-bottom: .3rem; }
 #notes table { border-collapse: collapse; }
 #notes th, #notes td { border: 1px solid #ccc; padding: .2rem .6rem; }
 #notes blockquote { margin: 0; padding-left: 1rem; border-left: 3px solid #999; color: #333; font-style: italic; }
+
+.types small { display: block; color: #555; font-size: .8rem; margin-bottom: .4rem; }
+.types table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+.types th { text-align: left; font-weight: 500; color: #444; padding: .1rem .2rem; }
+.types td { padding: .15rem .2rem; }
+.types input[type=text] { width: 100%; }
+.types input[type=number] { width: 3.5rem; }
+button.small { padding: .1rem .45rem; font-size: .8rem; margin-left: .2rem; }

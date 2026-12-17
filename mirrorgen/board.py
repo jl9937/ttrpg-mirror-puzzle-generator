@@ -32,7 +32,7 @@ _CHAR_BY_EMITTER = {d: c for c, d in _EMITTER_CHARS.items()}
 # 'o' (pillar) and 'v' (emitter) are taken, so they cannot be mirror letters.
 _RESERVED_LETTERS = {"o", "v"}
 
-MIRROR_KINDS = ("movable", "track", "static", "reflective_wall")
+MIRROR_KINDS = ("movable", "track", "pivot", "static", "reflective_wall")
 
 
 @dataclass(frozen=True)
@@ -50,6 +50,7 @@ class Mirror:
     facing: Diag
     kind: str = "movable"
     track: frozenset[Pos] | None = None
+    turnable: bool = True  # can the party turn it by hand (PLAN section 2, Mirror kinds)
 
 
 @dataclass(frozen=True)
@@ -365,7 +366,7 @@ def parse_ascii(text: str, pieces: Mapping[str, Any] | None = None) -> Board:
                 except KeyError:
                     raise ParseError(f"{label}: bad facing {mspec['facing']!r} for mirror '{ch}'") from None
                 kind = mspec.get("kind", "movable" if ch.isupper() else "static")
-                allowed = ("movable", "track") if ch.isupper() else ("static", "reflective_wall")
+                allowed = ("movable", "track", "pivot") if ch.isupper() else ("static", "reflective_wall")
                 if kind not in allowed:
                     raise ParseError(f"{label}: mirror '{ch}' cannot be kind {kind!r} (allowed: {', '.join(allowed)})")
                 track = None
@@ -373,7 +374,10 @@ def parse_ascii(text: str, pieces: Mapping[str, Any] | None = None) -> Board:
                     track = frozenset(check_label(c, f"{label}: track of mirror '{ch}'") for c in mspec.get("track", ()))
                     if pos not in track:
                         raise ParseError(f"{label}: the track of mirror '{ch}' does not include its start cell")
-                mirrors[ch] = Mirror(ch, pos, facing, kind, track)
+                if kind == "pivot":
+                    track = frozenset({pos})  # it turns where it stands
+                turnable = kind == "pivot" or (ch.isupper() and bool(mspec.get("turnable", True)))
+                mirrors[ch] = Mirror(ch, pos, facing, kind, track, turnable)
             else:
                 raise ParseError(f"{label}: unknown character {ch!r}")
             row.append(t)

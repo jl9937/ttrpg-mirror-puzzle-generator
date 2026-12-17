@@ -38,7 +38,7 @@ def _setup(board: Board):
     if len(board.emitters) != 1 or len(targets) != 1:
         return None
     board = board.apply_plates(frozenset(pl.id for pl in board.plates))
-    n = sum(1 for m in board.mirrors.values() if m.kind not in ("static", "reflective_wall"))
+    n = sum(1 for m in board.mirrors.values() if m.kind not in ("static", "reflective_wall", "pivot"))
     return board, targets[0], n
 
 
@@ -58,7 +58,8 @@ def _context(board: Board):
         for x in range(-1, board.width + 1):
             if not board.in_bounds((x, y)) or board.terrain_at((x, y)) in blocked:
                 stop.add((x, y))
-    ctx = (fixed, stop, set(board.splitter_at))
+    pivots = {m.pos for m in board.mirrors.values() if m.kind == "pivot"}
+    ctx = (fixed, stop, set(board.splitter_at), pivots)
     _CTX[0], _CTX[1] = board, ctx
     return ctx
 
@@ -66,7 +67,7 @@ def _context(board: Board):
 def _search(board: Board, target, start: Pos, d0: Dir, stands: set):
     """0-1 search from a mirror at `start` sending the beam `d0` (cost 1). Returns the cheapest
     cost to light the target, to reach it on a wrong side, and to end the beam near it."""
-    fixed, stop, no_turn = _context(board)
+    fixed, stop, no_turn, pivots = _context(board)
     best = {"lit": None, "wrong side": None, "misses": None, "turns": None}
     parent = {}
 
@@ -99,7 +100,9 @@ def _search(board: Board, target, start: Pos, d0: Dir, stands: set):
                 note("misses", cost)
             continue
         moves = []
-        if p in fixed:
+        if p in pivots:  # it turns where it stands: free to set either way, and it never lets the beam through
+            moves += [(cost, d.cw), (cost, d.ccw)]
+        elif p in fixed:
             out = reflect(fixed[p], d)
             if out is not None:
                 moves.append((cost, out))
@@ -137,7 +140,7 @@ def near_misses(board: Board, pushing: bool = True) -> list[NearMiss]:
     def pushable(q):
         return q in reach and floor(q)
 
-    fixed = {m.pos for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")}
+    fixed = {m.pos for m in board.mirrors.values() if m.kind in ("static", "reflective_wall", "pivot")}  # the first ray stops at them
     found = []
     e = board.emitters[0]
     p = (e.pos[0] + e.dir.dx, e.pos[1] + e.dir.dy)
@@ -197,7 +200,7 @@ def ideas(misses: list[NearMiss]) -> list[list[NearMiss]]:
 def _first_bends(board: Board):
     e = board.emitters[0]
     blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
-    fixed = {m.pos for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")}
+    fixed = {m.pos for m in board.mirrors.values() if m.kind in ("static", "reflective_wall", "pivot")}  # the first ray stops at them
     p = (e.pos[0] + e.dir.dx, e.pos[1] + e.dir.dy)
     while board.in_bounds(p) and board.terrain_at(p) not in blocked and p not in fixed \
             and p not in board.crystals_at and p not in board.raised_platforms:

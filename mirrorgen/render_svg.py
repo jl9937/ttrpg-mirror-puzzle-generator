@@ -244,7 +244,24 @@ def _mirror(board: Board, m, out: list[str], cls: str = "mirror", **style) -> No
     tx = (pts[0][0] * 2 + pts[1][0] + pts[2][0]) / 4  # towards the right-angle corner
     ty = (pts[0][1] * 2 + pts[1][1] + pts[2][1]) / 4 + 4
     text = f'<text x="{_n(round(tx, 2))}" y="{_n(round(ty, 2))}" font-family="sans-serif" font-size="11" font-weight="bold" text-anchor="middle">{escape(m.id)}</text>'
-    out.append(f'<g class="mirror {kind}" data-id={quoteattr(m.id)} data-facing="{m.facing.name}">{body}{face}{text}</g>')
+    extra = _turn_mark(m) if kind in ("movable", "track", "pivot") and m.turnable else ""
+    turn_cls = " turnable" if extra else ""
+    out.append(f'<g class="mirror {kind}{turn_cls}" data-id={quoteattr(m.id)} data-facing="{m.facing.name}">{body}{face}{text}{extra}</g>')
+
+
+def _turn_mark(m) -> str:
+    """A small turning arrow in the mirror's square: the party can turn this one. A pivot
+    mirror (turns in place, never pushed) also gets a pin at its centre."""
+    px, py = _xy(m.pos)
+    (rx, ry), _, _ = _triangle(m.pos, m.facing)[0]
+    # the empty half of the square: the corner across from the triangle's right angle
+    cx, cy = 2 * px + CELL - rx, 2 * py + CELL - ry
+    x = cx + (9 if cx < px + CELL / 2 else -9)
+    y = cy + (9 if cy < py + CELL / 2 else -9)
+    arrow = f'<text class="turn-mark" x="{_n(round(x, 2))}" y="{_n(round(y + 5, 2))}" font-family="sans-serif" font-size="15" font-weight="bold" text-anchor="middle">\u21bb</text>'
+    if m.kind != "pivot":
+        return arrow
+    return arrow + _el("circle", class_="pin", cx=round(x, 2), cy=round(y, 2), r=2, fill="#000")
 
 
 def _crystals(board: Board, out: list[str]) -> None:
@@ -369,11 +386,17 @@ def _legend_entries(board: Board, beam: BeamResult, dash: dict[str, str], held: 
         extra = {"stroke_dasharray": dash[c]} if dash[c] else {}
         line = _el("line", x1=x1 + 2, y1=y1 + CELL / 2, x2=x2 - 2, y2=y1 + CELL / 2, stroke="#000", stroke_width=3, stroke_linecap="round", **extra)
         entries.append((line, f"Beam ({c})" if len(colours) > 1 else "Beam"))
-    names = {"movable": "Mirror pillar (thick side reflects)", "track": "Mirror pillar on a track",
-             "static": "Fixed mirror (never moves)", "reflective_wall": "Mirrored wall"}
-    for kind in ("movable", "track", "static", "reflective_wall"):
-        if kind in kinds:
-            entries.append((one(lambda out, k=kind: _mirror(board, Mirror("A" if k in ("movable", "track") else "a", o, Diag.NE, k), out)), names[kind]))
+    shown = {(m.kind, m.turnable and m.kind in ("movable", "track", "pivot")) for m in board.mirrors.values() if not board.is_pit(m.pos)}
+    names = {("movable", False): "Mirror pillar (push only)",
+             ("movable", True): "Turning mirror (push or turn)",
+             ("track", False): "Track mirror (can't turn)",
+             ("track", True): "Turning track mirror",
+             ("pivot", True): "Pivot mirror (turns; can't move)",
+             ("static", False): "Fixed mirror (never moves)", ("reflective_wall", False): "Mirrored wall"}
+    for key in names:
+        if key in shown:
+            k, turn = key
+            entries.append((one(lambda out, k=k, turn=turn: _mirror(board, Mirror("A" if k in ("movable", "track", "pivot") else "a", o, Diag.NE, k, None, turn), out)), names[key]))
     if "track" in kinds:
         track = _el("rect", x=_xy(o)[0] + 1.5, y=_xy(o)[1] + 1.5, width=CELL - 3, height=CELL - 3, fill="none", stroke="#000", stroke_dasharray="1 3")
         entries.append((track, "Track (its mirror slides only here)"))

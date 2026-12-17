@@ -17,10 +17,7 @@ const FIELDS = [
   ["room", "corner_cut", "Corner cut (octagon)", "int", { min: 0, max: 13, advanced: true }],
   ["room", "wall_length", "Inside wall length (shortest, longest)", "pair", { min: 2, max: 36, advanced: true }],
 
-  ["pieces", "movable_mirrors", "Movable mirrors", "int", { min: 0, max: 8 }],
-  ["pieces", "track_mirrors", "Mirrors on tracks", "int", { min: 0, max: 8 }],
-  ["pieces", "static_mirrors", "Fixed mirrors", "int", { min: 0, max: 8 }],
-  ["pieces", "plates", "Pressure plates that turn a fixed mirror", "int", { min: 0, max: 8, help: "Needs as many fixed mirrors." }],
+  ["pieces", "plates", "Pressure plates that turn a fixed mirror", "int", { min: 0, max: 8, help: "Needs as many fixed mirrors (a mirror type that can't be pushed or turned)." }],
   ["pieces", "platforms", "Platforms (each with a plate that lowers it)", "int", { min: 0, max: 2 }],
   ["pieces", "gates", "Gates (each with a plate that opens it)", "int", { min: 0, max: 2, help: "Needs a gap in a wall: two_rooms or partition shapes work best." }],
   ["pieces", "filters", "Stained glass (colour filters)", "int", { min: 0, max: 3, help: "The first one colours the beam the target needs, and makes the exit a coloured door." }],
@@ -64,8 +61,60 @@ let timer = null;
 
 // ---- the form -------------------------------------------------------------------------------
 
+// ---- mirror types: a named mix of push / turn / track, and how many of each ---------------------
+// They become [pieces] mirror_types; Python turns them into the piece counts (config.py).
+
+function typeRow(t) {
+  const tr = document.createElement("tr");
+  const box = (k) => `<td><input type="checkbox" data-k="${k}"${t[k] ? " checked" : ""}></td>`;
+  tr.innerHTML = `<td><input type="text" data-k="name" value="${(t.name || "").replace(/"/g, "&quot;")}" required></td>`
+    + box("push") + box("turn") + box("track")
+    + `<td><input type="number" data-k="count" min="0" max="8" value="${t.count ?? 0}" required></td>`
+    + `<td><button type="button" class="small" data-act="copy" title="Copy this type">Copy</button>`
+    + `<button type="button" class="small" data-act="delete" title="Remove this type">✕</button></td>`;
+  tr.querySelector('[data-act="copy"]').addEventListener("click", () => tr.after(typeRow({ ...readTypeRow(tr), name: readTypeRow(tr).name + " copy", count: 0 })));
+  tr.querySelector('[data-act="delete"]').addEventListener("click", () => tr.remove());
+  return tr;
+}
+
+function readTypeRow(tr) {
+  const v = (k) => tr.querySelector(`[data-k="${k}"]`);
+  return { name: v("name").value.trim() || "Mirror", push: v("push").checked, turn: v("turn").checked,
+           track: v("track").checked, count: Number(v("count").value) };
+}
+
+function buildTypes() {
+  const fs = document.createElement("fieldset");
+  fs.className = "types";
+  fs.innerHTML = `<legend>Mirror types</legend>
+    <small>By default a mirror is pushed and can't be turned. Give a type <b>turn</b> to let the party turn it,
+    <b>track</b> to make it slide on a track, or neither push nor turn for a fixed mirror.</small>
+    <table><thead><tr><th>Name</th><th>Push</th><th>Turn</th><th>Track</th><th>How many</th><th></th></tr></thead>
+    <tbody id="types"></tbody></table>
+    <button type="button" id="new-type" class="small">New type</button>`;
+  fs.querySelector("#new-type").addEventListener("click", () => $("types").appendChild(typeRow({ name: "New mirror", push: true, count: 1 })));
+  return fs;
+}
+
+// The types a config describes: its own mirror_types, or ones made from the plain counts.
+function typesOf(pieces) {
+  if (Array.isArray(pieces.mirror_types) && pieces.mirror_types.length) return pieces.mirror_types;
+  const movable = pieces.movable_mirrors ?? 4, track = pieces.track_mirrors ?? 0;
+  let turn = pieces.turnable_mirrors ?? 0;
+  const turnMovable = Math.min(turn, movable), turnTrack = Math.min(turn - turnMovable, track);
+  return [
+    { name: "Mirror pillar", push: true, turn: false, track: false, count: movable - turnMovable },
+    { name: "Turning mirror", push: true, turn: true, track: false, count: turnMovable },
+    { name: "Track mirror", push: true, turn: false, track: true, count: track - turnTrack },
+    { name: "Turning track mirror", push: true, turn: true, track: true, count: turnTrack },
+    { name: "Pivot mirror", push: false, turn: true, track: false, count: pieces.pivot_mirrors ?? 0 },
+    { name: "Fixed mirror", push: false, turn: false, track: false, count: pieces.static_mirrors ?? 0 },
+  ].filter((t, i) => t.count > 0 || i < 2);
+}
+
 function buildForm() {
   const holder = $("sections");
+  holder.appendChild(buildTypes());
   for (const section of Object.keys(SECTION_NAMES)) {
     const fs = document.createElement("fieldset");
     fs.innerHTML = `<legend>${SECTION_NAMES[section]}</legend>`;
@@ -102,6 +151,7 @@ function fieldElement(sec, key, label, kind, opt) {
 }
 
 function setForm(raw) {
+  $("types").replaceChildren(...typesOf(raw.pieces || {}).map(typeRow));
   for (const [sec, key, , kind] of FIELDS) {
     const value = (raw[sec] || {})[key];
     if (value === undefined) continue;
@@ -142,6 +192,9 @@ function readForm() {
       raw[sec][key] = $(id).value;
     }
   }
+  const types = [...$("types").querySelectorAll("tr")].map(readTypeRow);
+  for (const k of ["movable_mirrors", "track_mirrors", "static_mirrors", "turnable_mirrors", "pivot_mirrors"]) delete raw.pieces[k];
+  raw.pieces.mirror_types = types;
   raw.seed = Number($("seed").value) || 1;
   delete raw.count;
   return raw;

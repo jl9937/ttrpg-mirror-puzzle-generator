@@ -71,9 +71,12 @@ Out of scope:
     | SW | → W | → S | absorbed | absorbed |
   - Rotating clockwise: NE → SE → SW → NW → NE. A 180° turn costs 2 rotations.
   - Mirror kinds:
-    - `movable`: pushable and rotatable.
+    - `movable`: pushable.
     - `track`: pushable only onto cells in its `track` list.
+    - `pivot`: never pushed, but the party can turn it where it stands.
     - `static`: never moves. A held pressure plate can rotate it.
+  - **Turning** (ruled by the user, 2026-12-17): a `movable` or `track` mirror can be turned by hand only if it is marked `turnable`; by default it can't, and keeps its facing however it is pushed. A `pivot` mirror is always turnable. In the pieces table: `"turnable": true`. Puzzle files written before this rule have no `turnable` key, and read as turnable (the old rule).
+  - **Mirror types** (generator and web page): a named mix of these abilities: push or not, turn or not, on a track or not. Push + no turn = `movable`; push + turn = turnable `movable`; track = `track` (turnable or not); turn only = `pivot`; neither = `static`.
     - `reflective_wall`: a static mirror that is part of a wall, for example an angled wall end. It renders as a wall.
   - Map letters: uppercase `A–Z` = movable or track mirror. Lowercase `a–z` = static or reflective wall. The facing and kind come from the pieces table (section 5).
 - **Beam splitter** (`/` or `\`): a fixed, two-sided, half-silvered pane. The beam continues straight **and** a reflected copy leaves the pane.
@@ -112,7 +115,7 @@ The starting layout must **not** meet the win condition, must not trigger any tr
 - **Push**: the pusher stands orthogonally next to a mirror and pushes it one cell directly away. The destination must be a cell a mirror can stand on (floor or a plate) or a pit, and must be empty. A track mirror's destination must be on its track. The pusher then moves into the mirror's old cell. Pushing does not change the mirror's facing.
 - **Pull**: not allowed by default (`allow_pull = false`). If it is enabled, it is the reverse of a push: the pusher steps back and drags the mirror.
 - **Rotate**: the pusher stands orthogonally next to the mirror and turns it 90° either way. Each 90° counts as one action.
-- Static mirrors and reflective walls cannot be pushed or rotated by hand.
+- Static mirrors and reflective walls cannot be pushed or rotated by hand. Other mirrors can be rotated by hand only if they are turnable (see Mirror kinds).
 - A pusher holding a plate is a *second* player: that plate cell counts as occupied while the plate is held.
 - A plate a mirror stands on is held from the moment the mirror arrives until it leaves. If that opens a door or moves a platform, the party's paths change mid-plan; the planner follows this. Goal layouts list only the plates players stand on: `max_players_on_plates` limits players, not mirrors.
 - **Cost** of a plan = pushes + rotations. Walking is free, but report it.

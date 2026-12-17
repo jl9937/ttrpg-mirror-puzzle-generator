@@ -15,7 +15,7 @@ your dungeon) across a room. Somewhere in the room is a target crystal. Light
 it, and a door opens.
 
 The players have a few heavy triangular pillars, each with a mirror on one face.
-They push and turn the pillars to bend the beam around obstacles and into the
+They push the pillars (and turn the few that turn) to bend the beam around obstacles and into the
 crystal. Mistakes are dangerous:
 
 - Creatures that pass through the beam take damage.
@@ -63,7 +63,9 @@ window where the beam passes.
 
 | Element | What it does |
 |---|---|
-| Mirror pillar | One-sided: turns the beam 90° off its mirror face, and blocks it from behind. Pushed, never carried |
+| Mirror pillar | One-sided: turns the beam 90° off its mirror face, and blocks it from behind. Pushed, never carried. By default it **can't be turned**: it keeps its facing |
+| Turning mirror (↻) | A mirror pillar that can also be turned, a quarter turn at a time |
+| Pivot mirror (↻ with a pin) | Can't be pushed, but turns where it stands |
 | Static mirror | Can't be moved. Some can be turned by a pressure plate |
 | Mirror on a track | Can only be pushed along a set of squares |
 | Reflective wall | A section of wall that acts as a mirror |
@@ -114,6 +116,26 @@ whole batch on one page. Other room shapes: `configs/partition.toml`
 `configs/rectangle.toml`. `configs/mixed.toml` picks a different shape for each puzzle (`template` can be a list). `configs/features.toml`, `configs/doors.toml`, `configs/two-beams.toml` and `configs/splitter.toml` show the extra elements. Change the settings in a copy of a config file:
 room size, interior walls, number of mirrors, pillars, pits, glass and trap crystals, and the
 difficulty range.
+
+### Mirror types
+
+`[pieces]` counts mirrors by type: `movable_mirrors` (pushed), `track_mirrors`
+(slide on a track), `pivot_mirrors` (turn in place, never pushed) and
+`static_mirrors` (fixed). `turnable_mirrors` says how many of the movable and
+track mirrors the party can also turn (default 1); the rest keep their facing.
+Instead of the counts you can give named types:
+
+```toml
+[pieces]
+mirror_types = [
+  { name = "Mirror pillar", push = true, turn = false, count = 3 },
+  { name = "Swivel", push = true, turn = true, count = 1 },
+  { name = "Pivot", push = false, turn = true, count = 1 },
+]
+```
+
+On the web page the **Mirror types** box does the same: copy a type, change it,
+or add a new one.
 
 ### The web page
 

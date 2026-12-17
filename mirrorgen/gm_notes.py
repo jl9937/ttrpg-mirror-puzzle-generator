@@ -78,6 +78,27 @@ def _goal_lines(targets) -> list[str]:
             "(a hidden vault opens, a ward falls, the statue gives up its treasure)."]
 
 
+def _turning_line(movable) -> str:
+    """Which pillars can be pushed and which can be turned (PLAN section 2: by default a
+    pillar can be pushed but not turned)."""
+    turners = [m.id for m in movable if m.turnable and m.kind != "pivot"]
+    pivots = [m.id for m in movable if m.kind == "pivot"]
+    line = "- Each mirror pillar weighs 300 lb and is pushed, never carried: one square per push."
+    if not turners and not pivots:
+        return line + " The pillars are set in their bases: none of them can be turned."
+    if turners:
+        names = " and ".join(turners) if len(turners) <= 2 else ", ".join(turners[:-1]) + " and " + turners[-1]
+        line += f" Only {names} {'turns' if len(turners) == 1 else 'turn'} on {'its' if len(turners) == 1 else 'their'} base (marked ↻): a quarter turn at a time from a neighbouring square."
+    if pivots:
+        names = " and ".join(pivots)
+        line += f" {names} {'is' if len(pivots) == 1 else 'are'} bolted to the floor and can't be pushed, but {'turns' if len(pivots) == 1 else 'turn'} the same way."
+    if not turners:
+        line += " The others can't be turned."
+    else:
+        line += " The rest can't be turned."
+    return line
+
+
 def gm_notes(p: Puzzle) -> str:
     b = p.board
     report = p.safety()
@@ -85,7 +106,7 @@ def gm_notes(p: Puzzle) -> str:
     rotations = p.cost - p.pushes
     targets = [c for c in b.crystals if c.role == "target"]
     traps = [c for c in b.crystals if c.role == "trap"]
-    movable = sorted((m for m in b.mirrors.values() if m.kind in ("movable", "track")), key=lambda m: m.id)
+    movable = sorted((m for m in b.mirrors.values() if m.kind in ("movable", "track", "pivot")), key=lambda m: m.id)
     fixed = sorted((m for m in b.mirrors.values() if m.kind in ("static", "reflective_wall")), key=lambda m: m.id)
 
     title = p.name + (f" (seed {p.seed})" if p.seed is not None else "")
@@ -101,7 +122,7 @@ def gm_notes(p: Puzzle) -> str:
               "- The beam is always on. A creature that moves through the beam, or starts its turn in it, takes 2d10 acid damage.",
               "- If the beam hits a trap crystal, it explodes: creatures within 20 feet make a DC 14 Constitution saving throw, taking 3d10 acid damage on a failure.",
               *_goal_lines(targets),
-              "- Each mirror pillar weighs 300 lb and is pushed, never carried: one square per push, and it can be turned a quarter turn at a time from a neighbouring square.",
+              _turning_line(movable),
               "- In combat a creature gets one free action a turn to move with a pillar or to turn a mirror to any facing (not both). "
               "Walking and pushing share its movement, and pushing costs double: at 30 ft a creature next to a pillar can push it 3 squares, or walk 2 and push 2."]
     if b.plates:

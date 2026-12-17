@@ -326,7 +326,7 @@ class _World:
 
 
 def _movable(board: Board) -> list[Mirror]:
-    return sorted((m for m in board.mirrors.values() if m.kind in ("movable", "track")), key=lambda m: m.id)
+    return sorted((m for m in board.mirrors.values() if m.kind in ("movable", "track", "pivot")), key=lambda m: m.id)
 
 
 def pusher_reach(board: Board, pusher: Pos | None = None) -> set[Pos]:
@@ -374,6 +374,8 @@ def plan_pushes(
     goal_cells = tuple(goal.placements[m.id][0] for m in mirrors)
     turns = [_turns(m.facing, goal.placements[m.id][1]) for m in mirrors]
     need = [bool(t) for t in turns]
+    if any(need[i] and not m.turnable for i, m in enumerate(mirrors)):
+        return Infeasible()  # it would have to turn, and it can't
     allow_pull = rules.allow_pull
 
     dists = [world.dist_to(m, goal_cells[i], allow_pull) for i, m in enumerate(mirrors)]

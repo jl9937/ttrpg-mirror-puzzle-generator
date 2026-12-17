@@ -47,7 +47,7 @@ def check_plan(board: Board, plan, goal=None, rules: Rules | None = None) -> Boa
     for step, act in enumerate(plan, 1):
         where = f"step {step} ({act.kind} {act.mirror_id})"
         mirror = board.mirrors.get(act.mirror_id)
-        if mirror is None or mirror.kind not in ("movable", "track"):
+        if mirror is None or mirror.kind not in ("movable", "track", "pivot"):
             raise PlanError(f"{where}: not a movable mirror")
         if mirror.id in board.fallen_mirrors:
             raise PlanError(f"{where}: {mirror.id} fell into the pit at {mirror.pos} and is lost")
@@ -55,6 +55,8 @@ def check_plan(board: Board, plan, goal=None, rules: Rules | None = None) -> Boa
             raise PlanError(f"{where}: pusher cannot reach {act.pusher_from}")
         pusher = act.pusher_from
         if act.kind == "rotate":
+            if not mirror.turnable:
+                raise PlanError(f"{where}: {mirror.id} can't be turned")
             if act.dir_or_turn not in ("cw", "ccw"):
                 raise PlanError(f"{where}: bad turn {act.dir_or_turn!r}")
             if abs(mirror.pos[0] - pusher[0]) + abs(mirror.pos[1] - pusher[1]) != 1:
@@ -62,6 +64,8 @@ def check_plan(board: Board, plan, goal=None, rules: Rules | None = None) -> Boa
             facing = mirror.facing.cw if act.dir_or_turn == "cw" else mirror.facing.ccw
             board = board.with_mirror(mirror.id, facing=facing)
             continue
+        if mirror.kind == "pivot":
+            raise PlanError(f"{where}: {mirror.id} turns in place and can't be moved")
         d = act.dir_or_turn
         if not isinstance(d, Dir):
             raise PlanError(f"{where}: bad direction {d!r}")

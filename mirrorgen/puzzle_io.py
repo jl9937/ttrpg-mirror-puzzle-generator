@@ -31,7 +31,7 @@ def board_to_dict(b: Board) -> dict[str, Any]:
         "emitters": [{"id": e.id, "pos": L(e.pos), "dir": e.dir.name, "colour": e.colour} for e in b.emitters],
         "mirrors": [
             {"id": m.id, "pos": L(m.pos), "facing": m.facing.name, "kind": m.kind,
-             "track": sorted(L(p) for p in m.track) if m.track is not None else None}
+             "track": sorted(L(p) for p in m.track) if m.track is not None else None, "turnable": m.turnable}
             for m in sorted(b.mirrors.values(), key=lambda m: m.id)
         ],
         "splitters": [{"id": s.id, "pos": L(s.pos), "orient": s.orient} for s in b.splitters],
@@ -60,7 +60,8 @@ def board_from_dict(d: dict[str, Any]) -> Board:
         emitters=tuple(Emitter(e["id"], P(e["pos"]), Dir[e["dir"]], e["colour"]) for e in d["emitters"]),
         mirrors={
             m["id"]: Mirror(m["id"], P(m["pos"]), Diag[m["facing"]], m["kind"],
-                            frozenset(P(x) for x in m["track"]) if m["track"] is not None else None)
+                            frozenset(P(x) for x in m["track"]) if m["track"] is not None else None,
+                            m.get("turnable", True))  # files from before the turning rule: turnable
             for m in d["mirrors"]
         },
         splitters=tuple(Splitter(s["id"], P(s["pos"]), s["orient"]) for s in d["splitters"]),

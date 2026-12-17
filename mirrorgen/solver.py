@@ -204,7 +204,7 @@ def find_goal_configs(board: Board, rules: Rules | None = None, *, max_nodes: in
 def search_goal_configs(board: Board, rules: Rules | None = None, *, max_nodes: int = 200_000) -> GoalSearch:
     """Like `find_goal_configs`, but also says whether the search finished."""
     rules = rules or Rules()
-    pool = sorted((m for m in board.mirrors.values() if m.kind in ("movable", "track") and m.id not in board.fallen_mirrors),
+    pool = sorted((m for m in board.mirrors.values() if m.kind in ("movable", "track", "pivot") and m.id not in board.fallen_mirrors),
                   key=lambda m: m.id)
     fallen = {mid: (board.mirrors[mid].pos, board.mirrors[mid].facing) for mid in sorted(board.fallen_mirrors)}
     blocking = rules.allow_blocking_placements
@@ -265,7 +265,7 @@ def _configs_for_layout(board, rules, held, pool, dists, slots: dict[Pos, Diag])
 
     out: list[GoalConfig] = []
     verified: dict[frozenset, bool] = {}
-    for chosen in _assignments(slot_cells, pool, lambda m, cell: cell in dists[m.id]):
+    for chosen in _assignments(slot_cells, pool, lambda m, cell: cell in dists[m.id] and (m.turnable or m.facing == slots[cell])):
         placements = {m.id: (cell, slots[cell]) for m, cell in zip(chosen, slot_cells)}
         cost = sum(dists[m.id][cell] + _rotation_steps(m.facing, slots[cell]) for m, cell in zip(chosen, slot_cells))
         chosen_ids = {m.id for m in chosen}

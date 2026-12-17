@@ -81,7 +81,7 @@ def test_json_round_trip_keeps_every_piece_kind():
 def test_json_uses_cell_labels(hall_puzzle):
     data = json.loads(to_json(hall_puzzle))
     assert data["board"]["entry"] == "N2"
-    assert {"id": "A", "pos": "S8", "facing": "NE", "kind": "movable", "track": None} in data["board"]["mirrors"]
+    assert {"id": "A", "pos": "S8", "facing": "NE", "kind": "movable", "track": None, "turnable": True} in data["board"]["mirrors"]
 
 
 # ---- ASCII -------------------------------------------------------------------------------

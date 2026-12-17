@@ -541,15 +541,25 @@ def _unpush(lay: _Layout, mirrors: dict[str, tuple[Pos, Diag]], mid: str, rng: r
 
 
 def _scramble(lay: _Layout, solution: dict[str, tuple[Pos, Diag]], used: set[str], tracks: set[str], config: GenConfig,
-             rng: random.Random) -> dict[str, tuple[Pos, Diag]]:
+             rng: random.Random, turnable: set[str] | None = None, pivots: set[str] = frozenset()) -> dict[str, tuple[Pos, Diag]]:
+    """Move mirrors away from the solution, and turn the ones that can turn. Pivot mirrors stay
+    where they are and are only turned; mirrors that can't turn keep their facing. `turnable`
+    None means every mirror can turn."""
     start = dict(solution)
-    keepable = sorted(used - tracks)
+    can_turn = (lambda mid: True) if turnable is None else (lambda mid: mid in turnable or mid in pivots)
+    keepable = sorted(used - tracks - pivots)
     spare = len(used) - max(1, config.difficulty.min_moved_mirrors)  # leave enough mirrors to move
     keep = set(rng.sample(keepable, max(0, min(config.difficulty.keep_in_place, spare, len(keepable)))))
     for mid in sorted(start):
         if mid in keep:
             continue
         before = start[mid]
+        if mid in pivots:
+            p, facing = start[mid]
+            for _ in range(rng.choice([1, 1, 2, 3])):
+                facing = facing.cw
+            start[mid] = (p, facing)
+            continue
         if mid in tracks:  # slide along one line only: that line becomes its track
             axis = rng.choice([(Dir.N, Dir.S), (Dir.E, Dir.W)])
             _unpush(lay, start, mid, rng, rng.randint(2, 5), axis)
@@ -559,11 +569,21 @@ def _scramble(lay: _Layout, solution: dict[str, tuple[Pos, Diag]], used: set[str
                 raise _Reject("a track mirror has nowhere to slide")
         else:
             _unpush(lay, start, mid, rng, rng.randint(2, 6))
+            for _ in range(5):  # a random walk can end where it began; a mirror that can't turn must move
+                if can_turn(mid) or start[mid][0] != before[0]:
+                    break
+                start[mid] = before
+                _unpush(lay, start, mid, rng, rng.randint(2, 6))
         p, facing = start[mid]
-        for _ in range(rng.choice([0, 1, 1, 2, 3])):
-            facing = facing.cw
+        if can_turn(mid):
+            for _ in range(rng.choice([0, 1, 1, 2, 3])):
+                facing = facing.cw
         start[mid] = (p, facing)
         if start[mid] == before:  # make sure it changed
+            if not can_turn(mid):
+                if mid not in used:
+                    continue  # a spare mirror, not part of the answer: it can stay put
+                raise _Reject("a mirror that can't turn has nowhere to go")
             start[mid] = (p, facing.cw)
     return start
 
@@ -592,7 +612,7 @@ def push_estimate(board: Board, solution: dict[str, tuple[Pos, Diag]]) -> int | 
 
 
 def _scramble_enough(lay: _Layout, solution: dict, used: set[str], tracks: set[str], config: GenConfig,
-                     rng: random.Random) -> dict:
+                     rng: random.Random, turnable: set[str] | None = None, pivots: set[str] = frozenset()) -> dict:
     """Scramble until undoing it looks like at least min_actions, so that the expensive planner
     isn't run on rooms that are bound to be too easy; but not far beyond it, since a scramble
     much harder than needed is slow to plan, and the planner often gives up on it. Takes the
@@ -600,7 +620,7 @@ def _scramble_enough(lay: _Layout, solution: dict, used: set[str], tracks: set[s
     want = config.difficulty.min_actions
     above, above_est = None, None
     for _ in range(SCRAMBLE_TRIES):
-        start = _scramble(lay, solution, used, tracks, config, rng)
+        start = _scramble(lay, solution, used, tracks, config, rng, turnable, pivots)
         est = push_estimate(lay.board(start), solution)
         if est is None or est < want:
             continue
@@ -703,10 +723,14 @@ def _assign_roles(lay: _Layout, placements, used: set[str], config: GenConfig, r
     rest = [m for m in pool if m not in walls]
     statics = rng.sample(rest, p.static_mirrors)
     rest = [m for m in rest if m not in statics]
-    if len(rest) < max(p.track_mirrors, config.difficulty.min_mirrors_in_solution):
+    if len(rest) < p.pivot_mirrors:
+        return None
+    pivots = rng.sample(rest, p.pivot_mirrors)
+    rest = [m for m in rest if m not in pivots]
+    if len(rest) < max(p.track_mirrors, config.difficulty.min_mirrors_in_solution - p.pivot_mirrors):
         return None
     tracks = rng.sample(rest, p.track_mirrors)
-    return walls, statics, tracks
+    return walls, statics, tracks, pivots
 
 
 def _freeze(lay: _Layout, placements, walls, statics, plates: int, beam_cells, rng: random.Random) -> None:
@@ -1044,7 +1068,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     # pits and glass come later, near the solved beam, where they get in the way
 
     n_fixed = p.static_mirrors + p.reflective_walls
-    n_pick = p.movable_mirrors + p.track_mirrors + n_fixed
+    n_pick = p.movable_mirrors + p.track_mirrors + p.pivot_mirrors + n_fixed
     need = max(config.difficulty.min_mirrors_in_solution + n_fixed, n_fixed + p.track_mirrors)
     if route:
         lay, built = _route_solution(lay, rng, n_pick, need, config.difficulty, n_fixed)
@@ -1066,7 +1090,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
             break
     else:
         raise _Reject("no solution fits the fixed and track mirrors")
-    walls, statics, tracks = roles
+    walls, statics, tracks, pivots = roles
     solved_cells = set(trace(lay.board(placements)).cells)
     _freeze(lay, placements, walls, statics, p.plates, solved_cells, rng)
     # the remaining mirrors, relabelled A, B, C...
@@ -1074,6 +1098,11 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     solution = {rename[m]: v for m, v in placements.items() if m in rename}
     used = {rename[m] for m in used if m in rename}
     tracks = {rename[m] for m in tracks}
+    pivots = {rename[m] for m in pivots}
+    # which pushed mirrors can also turn (PLAN section 2: by default they can't)
+    turnable = set(rng.sample(sorted(set(solution) - pivots), p.turnable_mirrors))
+    for mid in solution:
+        lay.specs[mid] = {"kind": "pivot"} if mid in pivots else {"turnable": mid in turnable}
     _place_filters(lay, solution, p.filters, solved_cells, rng)
     _place_platforms(lay, solution, p.platforms, solved_cells, rng)
     taken = {q for q, _ in solution.values()}
@@ -1082,9 +1111,9 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     if route and config.difficulty.min_near_misses:
         _plant_lures(lay, solution, taken, config.difficulty.min_near_misses, rng, most=2 if p.gates else 6)
 
-    start = _scramble_enough(lay, solution, used, tracks, config, rng)
+    start = _scramble_enough(lay, solution, used, tracks, config, rng, turnable, pivots)
     for mid in sorted(tracks):
-        lay.specs[mid] = {"kind": "track", "track": [pos_to_label(c) for c in _track(lay, start[mid][0], solution[mid][0], rng)]}
+        lay.specs[mid] = {**lay.specs[mid], "kind": "track", "track": [pos_to_label(c) for c in _track(lay, start[mid][0], solution[mid][0], rng)]}
     _move_idle_pillars(lay, start, solution, rng)
 
     beam = trace(lay.board(start))
@@ -1128,7 +1157,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         raise _Reject("too many combat rounds")
     final = puzzle.final_board()
     end = trace(final)
-    on_beam = [m for m in final.mirrors.values() if m.kind in ("movable", "track") and m.pos in end.cells]
+    on_beam = [m for m in final.mirrors.values() if m.kind in ("movable", "track", "pivot") and m.pos in end.cells]
     if len(on_beam) < d.min_mirrors_in_solution:
         raise _Reject("the cheapest solution uses too few mirrors")
     if beam_spread(final, end.cells) < d.min_spread:
@@ -1144,6 +1173,8 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         raise _Reject("the cheapest solution skips a fixed mirror")
     if any(final.mirrors[m].pos == board.mirrors[m].pos for m in tracks):
         raise _Reject("the cheapest solution leaves a track mirror where it is")
+    if any(pl.pos in end.cells for pl in board.plates if any(e.kind == "rotate_mirror" for e in pl.effects)):
+        raise _Reject("the solved beam crosses a pressure plate")
     if {pl.id for pl in board.plates} - (puzzle.plates_held | final.pressed_plates):
         raise _Reject("the cheapest solution does not need the pressure plate")
     if any(sp.pos not in end.cells for sp in board.splitters[:1]):

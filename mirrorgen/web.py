@@ -84,7 +84,8 @@ def random_settings(base: dict, seed: int) -> dict:
     for key in ("track_mirrors", "static_mirrors", "reflective_walls", "splitters", "filters", "plates",
                 "platforms", "gates", "decoys", "pits", "glass"):
         pieces[key] = 0
-    pieces.update(emitters=1, targets=1, movable_mirrors=rng.randint(4, 5), pillars=rng.randint(3, 8),
+    pieces.pop("mirror_types", None)  # random rooms use the plain counts; the page shows them as types
+    pieces.update(emitters=1, targets=1, movable_mirrors=rng.randint(4, 5), turnable_mirrors=1, pivot_mirrors=0, pillars=rng.randint(3, 8),
                   trap_crystals=rng.randint(2, 6), enemies=rng.randint(0, 3))
     if "fixed mirror" in features:
         pieces.update(static_mirrors=1, plates=1)

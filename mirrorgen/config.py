@@ -37,9 +37,12 @@ class RoomConfig:
 class PieceConfig:
     emitters: int = 1
     targets: int = 1
-    movable_mirrors: int = 4
+    movable_mirrors: int = 4  # pushed; they can't turn unless counted in turnable_mirrors
     track_mirrors: int = 0
     static_mirrors: int = 0
+    turnable_mirrors: int = 1  # of the movable and track mirrors, how many the party can also turn (as in the presets)
+    pivot_mirrors: int = 0  # turned where they stand, never pushed
+    mirror_types: tuple = ()  # named types (the web page's editor); they set the counts above
     reflective_walls: int = 0
     splitters: int = 0
     filters: int = 0
@@ -95,6 +98,40 @@ def _build(cls, raw: dict[str, Any], section: str):
     return cls(**values)
 
 
+MIRROR_TYPE_KEYS = {"name", "push", "turn", "track", "count"}
+
+
+def _apply_mirror_types(pieces: dict) -> dict:
+    """Turn a list of mirror types ({name, push, turn, track, count}) into the piece counts."""
+    types = pieces.get("mirror_types")
+    if types is None or (isinstance(types, (list, tuple)) and not types):  # none given: the plain counts stand
+        return {**pieces, "mirror_types": ()}
+    if not isinstance(types, list):
+        raise ConfigError("[pieces] mirror_types must be a list of types")
+    counts = dict(movable_mirrors=0, track_mirrors=0, static_mirrors=0, turnable_mirrors=0, pivot_mirrors=0)
+    for i, t in enumerate(types):
+        where = f"[pieces] mirror type {i + 1} ({t.get('name', '?') if isinstance(t, dict) else t!r})"
+        if not isinstance(t, dict) or set(t) - MIRROR_TYPE_KEYS:
+            raise ConfigError(f"{where}: give name, push, turn, track and count only")
+        push, turn, track = (t.get(k, False) for k in ("push", "turn", "track"))
+        count = t.get("count", 0)
+        if not all(isinstance(v, bool) for v in (push, turn, track)):
+            raise ConfigError(f"{where}: push, turn and track must be true or false")
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ConfigError(f"{where}: count must be a whole number, 0 or more")
+        if track:
+            counts["track_mirrors"] += count
+        elif push:
+            counts["movable_mirrors"] += count
+        elif turn:
+            counts["pivot_mirrors"] += count
+        else:
+            counts["static_mirrors"] += count
+        if turn and (push or track):
+            counts["turnable_mirrors"] += count
+    return {**pieces, **counts, "mirror_types": tuple(tuple(sorted(t.items())) for t in types)}
+
+
 def parse_config(raw: dict[str, Any]) -> GenConfig:
     top = {k: v for k, v in raw.items() if not isinstance(v, dict)}
     unknown = sorted(set(raw) - {"name", "seed", "count", "room", "pieces", "rules", "difficulty"})
@@ -103,7 +140,7 @@ def parse_config(raw: dict[str, Any]) -> GenConfig:
     config = GenConfig(
         **top,
         room=_build(RoomConfig, raw.get("room", {}), "room"),
-        pieces=_build(PieceConfig, raw.get("pieces", {}), "pieces"),
+        pieces=_build(PieceConfig, _apply_mirror_types(raw.get("pieces", {})), "pieces"),
         rules=_build(Rules, raw.get("rules", {}), "rules"),
         difficulty=_build(DifficultyConfig, raw.get("difficulty", {}), "difficulty"),
     )
@@ -150,6 +187,8 @@ def validate(c: GenConfig) -> None:
         raise ConfigError(f"[room] wall_length must be [shortest, longest] with 2 <= shortest <= longest <= {longest}, not {list(wl) if isinstance(wl, tuple) else wl!r}")
     for f in fields(PieceConfig):
         v = getattr(p, f.name)
+        if f.name == "mirror_types":
+            continue  # checked when parsed
         if not isinstance(v, int) or v < 0:
             raise ConfigError(f"[pieces] {f.name} must be a whole number >= 0, not {v!r}")
     if not 1 <= p.emitters <= 2:
@@ -160,9 +199,11 @@ def validate(c: GenConfig) -> None:
         raise ConfigError("[pieces] a second target needs a second beam: set emitters = 2 or splitters >= 1")
     if p.splitters > 2:
         raise ConfigError("[pieces] splitters must be 0–2")
-    mirrors = p.movable_mirrors + p.track_mirrors + p.static_mirrors + p.reflective_walls
+    mirrors = p.movable_mirrors + p.track_mirrors + p.pivot_mirrors + p.static_mirrors + p.reflective_walls
     if p.movable_mirrors + p.track_mirrors < 1:
         raise ConfigError("[pieces] there must be at least one movable or track mirror")
+    if p.turnable_mirrors > p.movable_mirrors + p.track_mirrors:
+        raise ConfigError(f"[pieces] turnable_mirrors ({p.turnable_mirrors}) can't be more than the movable and track mirrors ({p.movable_mirrors + p.track_mirrors})")
     if mirrors > MAX_MIRRORS:
         raise ConfigError(f"[pieces] at most {MAX_MIRRORS} mirrors in all (movable, track, static and reflective walls), not {mirrors}")
     if p.plates > p.static_mirrors:
@@ -187,11 +228,11 @@ def validate(c: GenConfig) -> None:
         raise ConfigError(f"[room] too small for its pieces: {needed} pieces need at least {needed * 2} floor squares, the room has about {interior}")
     if rules.beam_crossing not in ("allowed", "forbidden"):
         raise ConfigError(f"[rules] beam_crossing must be 'allowed' or 'forbidden', not {rules.beam_crossing!r}")
-    movable = p.movable_mirrors + p.track_mirrors
+    movable = p.movable_mirrors + p.track_mirrors + p.pivot_mirrors
     if isinstance(d.min_bends, int) and d.min_bends > movable:
         raise ConfigError(f"[difficulty] min_bends ({d.min_bends}) can't be more than the mirrors the party can move ({movable}): fixed mirrors turn the beam for free")
-    if isinstance(d.min_moved_mirrors, int) and d.min_moved_mirrors > p.movable_mirrors + p.track_mirrors:
-        raise ConfigError(f"[difficulty] min_moved_mirrors ({d.min_moved_mirrors}) can't be more than the mirrors the party can move ({p.movable_mirrors + p.track_mirrors})")
+    if isinstance(d.min_moved_mirrors, int) and d.min_moved_mirrors > movable:
+        raise ConfigError(f"[difficulty] min_moved_mirrors ({d.min_moved_mirrors}) can't be more than the mirrors the party can move or turn ({movable})")
     if isinstance(d.min_spread, bool) or not isinstance(d.min_spread, (int, float)) or not 0 <= d.min_spread <= 1:
         raise ConfigError(f"[difficulty] min_spread must be a number between 0 and 1, not {d.min_spread!r}")
     for f in fields(DifficultyConfig):
