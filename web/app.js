@@ -480,7 +480,68 @@ function generateRandom() {
     setStatus("Party size must be 1–8.", true);
     return;
   }
-  run({ type: "level", level: $("quick-level").value, length: $("quick-length").value, party, seed: 1 + Math.floor(Math.random() * 99999) });
+  const message = { type: "level", level: $("quick-level").value, length: $("quick-length").value, party };
+  const ready = pool.filter((p) => p.ready);
+  if (!ready.length) return run({ ...message, seed: newRandomSeed() });  // helpers still loading: just the main worker
+  // a race: each helper draws its own room, the first one found is shown (2026-12-17: Hard took minutes)
+  race = { left: ready.length, racers: ready, errors: [] };
+  run(null);
+  for (const p of ready) p.w.postMessage({ ...message, seed: newRandomSeed() });
+}
+
+const newRandomSeed = () => 1 + Math.floor(Math.random() * 99999);
+
+// ---- helper workers: random rooms are searched by several at once ---------------------------
+
+const POOL = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+let pool = []; // {w: Worker, ready: bool}
+let race = null; // the random search under way: {left, racers, errors}
+
+function helper() {
+  const p = { w: new Worker("worker.js"), ready: false };
+  p.w.onmessage = (event) => helperMessage(p, event.data);
+  return p;
+}
+
+function startPool() {
+  pool = Array.from({ length: POOL }, helper);
+}
+
+// Stop helpers still searching (they can't be interrupted) and start fresh ones in their place.
+function replaceHelpers(keep = null) {
+  pool = pool.map((p) => {
+    if (p === keep || !race?.racers.includes(p)) return p;
+    p.w.terminate();
+    return helper();
+  });
+}
+
+function helperMessage(p, msg) {
+  if (msg.type === "ready") {
+    p.ready = true;
+    return;
+  }
+  if (!race || !race.racers.includes(p)) return;
+  if (msg.type === "progress") {
+    progress = msg;
+    return;
+  }
+  if (msg.type !== "result" && msg.type !== "failed") return;
+  const out = msg.type === "result" ? JSON.parse(msg.json) : { error: msg.message, random: true };
+  if (!out.error) {
+    replaceHelpers(p);
+    race = null;
+    finish();
+    show(out, true);
+    return;
+  }
+  race.errors.push(out);
+  race.racers = race.racers.filter((r) => r !== p);
+  if (--race.left === 0) {
+    race = null;
+    finish();
+    failed(out);
+  }
 }
 
 function run(message) {
@@ -488,16 +549,16 @@ function run(message) {
   progress = null;
   busy();
   $("cancel").hidden = false;
-  if (message.type === "generate") saveToUrl();
+  if (message?.type === "generate") saveToUrl();
   const tick = () => {
     const s = Math.round((Date.now() - started) / 1000);
-    setStatus(progress
+    setStatus((progress
       ? `Attempt ${progress.attempt} of ${progress.total} · rejected most often: ${progress.top} · ${s} s`
-      : `Generating and solving… ${s} s`);
+      : `Generating and solving… ${s} s`) + (race ? ` · ${race.left} searching at once` : ""));
   };
   tick();
   timer = setInterval(tick, 500);
-  worker.postMessage(message);
+  if (message) worker.postMessage(message);
 }
 
 function failed(out) {
@@ -529,6 +590,13 @@ function failed(out) {
 
 function cancel() {
   clearInterval(timer);
+  if (race) {
+    replaceHelpers();
+    race = null;
+    idle();
+    setStatus("Cancelled.");
+    return;
+  }
   worker.terminate();
   startWorker();
   setStatus("Cancelled.");
@@ -768,6 +836,7 @@ function notesToPdf(doc, md, { pageH, margin, width }) {
 async function main() {
   buildForm();
   startWorker();
+  startPool();
   const res = await fetch("presets.json", { cache: "no-cache" });
   presets = await res.json();
   const names = Object.keys(presets);

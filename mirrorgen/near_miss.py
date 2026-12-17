@@ -273,17 +273,19 @@ def real_routes(board: Board) -> dict:
     return out
 
 
-def plant_lures(board: Board, keep: set, want: int, rng, most: int = 6) -> list[Pos]:
+def plant_lures(board: Board, keep: set, want: int, rng, most: int = 6, min_depth: int = 1) -> list[Pos]:
     """Pits that turn other working routes into near misses: each goes on the last turn of
     another first bend's cheapest route (never on a square in `keep`, the real solution's
     mirror squares), so that route looks right until its last mirror has nowhere to stand.
-    Stops when the room has `want` near misses, or after `most` pits. Returns the pits."""
+    Stops when the room has `want` near misses, or after `most` pits. Only routes long enough to
+    fail after `min_depth` mirrors are used: a shorter one doesn't count at that level. Returns the pits."""
     from dataclasses import replace
 
     pits: list[Pos] = []
     keep_first = {q for q in keep}
-    while len(pits) < most and deception_score(board, pushing=False) < want:
-        routes = [(fb, t) for fb, t in real_routes(board).items() if fb[0] not in keep_first and t[-1] not in keep]
+    while len(pits) < most and deception_score(board, pushing=False, min_depth=min_depth) < want:
+        routes = [(fb, t) for fb, t in real_routes(board).items()
+                  if fb[0] not in keep_first and t[-1] not in keep and len(t) - 1 >= min_depth]
         rng.shuffle(routes)
         if not routes:
             break
@@ -310,15 +312,31 @@ def reversed_boards(board: Board) -> list[Board]:
     _, target, _ = got
     e = board.emitters[0]
     blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
+    crystals = tuple(c for c in board.crystals if c is not target) + (
+        Crystal(target.id, e.pos, "target", frozenset({e.dir.reverse}), target.colour),)
+    # Mirrors that can't be pushed decide where the beam goes next: follow them, as a party would
+    # (review 2026-12-17: a pivot beside the target gave the route away, and the check stopped at
+    # it). A fixed mirror sends the beam one way; a pivot either way. Each way out is one room.
+    fixed = {m.pos: m for m in board.mirrors.values() if m.kind in ("static", "reflective_wall", "pivot")}
     out = []
-    for d in sorted(target.faces, key=lambda d: d.name):
-        back = d.reverse
-        q = (target.pos[0] + back.dx, target.pos[1] + back.dy)
-        if not board.in_bounds(q) or board.terrain_at(q) in blocked:
+    starts = [(target.pos, d.reverse, frozenset()) for d in sorted(target.faces, key=lambda d: d.name)]
+    while starts:
+        pos, d, used = starts.pop(0)
+        q = (pos[0] + d.dx, pos[1] + d.dy)
+        while board.in_bounds(q) and board.terrain_at(q) not in blocked and q not in fixed \
+                and q not in board.crystals_at and q not in board.emitter_at:
+            if board.terrain_at(q) in (Terrain.FLOOR, Terrain.PLATE):
+                break  # a square where a mirror could stand: the party's ideas start here
+            q = (q[0] + d.dx, q[1] + d.dy)
+        m = fixed.get(q)
+        if m is not None and q not in used and len(used) < 6:
+            outs = [d.cw, d.ccw] if m.kind == "pivot" else [reflect(m.facing, d)]
+            starts += [(q, o, used | {q}) for o in outs if o is not None]
             continue
-        crystals = tuple(c for c in board.crystals if c is not target) + (
-            Crystal(target.id, e.pos, "target", frozenset({e.dir.reverse}), target.colour),)
-        out.append(replace(board, emitters=(Emitter(e.id, target.pos, back, e.colour),), crystals=crystals))
+        if not board.in_bounds(q) or board.terrain_at(q) in blocked or q in board.crystals_at or q in board.emitter_at:
+            continue
+        mirrors = {k: v for k, v in board.mirrors.items() if v.pos not in used}
+        out.append(replace(board, emitters=(Emitter(e.id, pos, d, e.colour),), crystals=crystals, mirrors=mirrors))
     return out
 
 

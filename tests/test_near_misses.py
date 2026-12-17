@@ -208,3 +208,16 @@ def test_without_a_colour_the_same_route_is_real():
     b = parse_ascii("\n".join(rows), pieces)
     assert not any(m.kind == "wrong colour" for m in near_misses(b))
     assert (c("C3"), Dir.S) in real_routes(b)
+
+
+def test_working_back_follows_a_pivot_next_to_the_target():
+    # review 2026-12-17 (room 50240): the target's only way in was a pivot mirror; turning it
+    # gave the route away, but the check stopped at the pivot and saw no ideas at all
+    from mirrorgen.near_miss import backward_idea, reversed_boards
+
+    rows = ["#########", "#@......#", "#.....A.#", ">.......#", "####....#", "#...P*###", "#########"]  # E5 turned west hits D5, far from the source
+    b = parse_ascii("\n".join(rows), {"A": {"facing": "NE"}, "P": {"facing": "NE", "kind": "pivot"},
+                                     "F6": {"crystals": [{"role": "target", "faces": "E"}]}})
+    dirs = {r.emitters[0].dir for r in reversed_boards(b)}
+    assert Dir.N in dirs  # the pivot at E6 sends the reversed beam up column E
+    assert backward_idea(b) == "real"  # E4 turned west reaches the source

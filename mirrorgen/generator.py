@@ -44,7 +44,8 @@ from mirrorgen.solver import search_goal_configs
 from mirrorgen.templates import Room, RoomError, build_room
 
 CHECK_BOARDS = False  # tests: compare every fast board with a full parse
-EARLY_MARGIN = 1  # near misses later pieces may add after the scramble (gates: more; not checked early)
+EARLY_MARGIN = 1  # near misses later pieces may add after the scramble
+EARLY_MARGIN_GATES = 3  # a gate shuts routes off, which can turn more of them into near misses: a wider margin
 SCRAMBLE_FLOOR = 12  # scramble at least this deep (pushes + turns) even when fewer are accepted: measured 2026-12-17, near misses halve below it
 GOAL_NODES = 1_000_000  # rooms with fixed or pivot mirrors need up to ~10x the old 100k (measured 2026-12-17)
 PICK_NODES = 20_000  # picking a solution only needs some good layouts, not all of them
@@ -731,7 +732,7 @@ def _scatter_near(lay: _Layout, rng: random.Random, ch: str, count: int, beam_ce
 
 
 def _plant_lures(lay: _Layout, solution: dict, taken: set[Pos], want: int, rng: random.Random, most: int = 6,
-                 backward: bool = False) -> None:
+                 backward: bool = False, min_depth: int = 1) -> None:
     """Pits on the last turn of other routes that would work, so they look right until the
     last mirror has nowhere to stand (near_miss.plant_lures). With `backward`, also for a party
     working back from the target: false routes planted in the room run backwards."""
@@ -739,12 +740,12 @@ def _plant_lures(lay: _Layout, solution: dict, taken: set[Pos], want: int, rng: 
     keep = taken | openings | lay.reserved | {lay.room.entry}
     keep |= {c for c in _beside({lay.room.entry})}
     board = lay.board(solution)
-    planted = [c for c in plant_lures(board, keep, want, rng, most) if lay.char(c) == "."]
+    planted = [c for c in plant_lures(board, keep, want, rng, most, min_depth) if lay.char(c) == "."]
     for c in planted:
         lay.put(c, "_")
     if backward:
         for rev in reversed_boards(lay.board(solution)):
-            for c in plant_lures(rev, keep, want, rng, max(0, most - len(planted))):
+            for c in plant_lures(rev, keep, want, rng, max(0, most - len(planted)), min_depth):
                 if lay.char(c) == ".":
                     lay.put(c, "_")
                     planted.append(c)
@@ -1061,6 +1062,10 @@ def _place_filters(lay: _Layout, solution, count: int, beam_cells, rng: random.R
         def splits(c):
             return sum(1 for b in tried if c not in b and any(at.get(q, len(order)) < at[c] for q in b))
         candidates.sort(key=lambda c: -splits(c) if c in at else 0)
+        # review 2026-12-17 (room 50240): glass beside the target points straight at the answer
+        tpos = next((c.pos for c in lay.board(solution).crystals if c.role == "target"), None)
+        if tpos is not None:
+            candidates = [c for c in candidates if max(abs(c[0] - tpos[0]), abs(c[1] - tpos[1])) > 3]
     target = lay.targets[0]
     for cell in candidates[:30]:
         lay.put(cell, "$")
@@ -1695,19 +1700,25 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     _scatter_near(lay, rng, "_", p.pits, solved_cells, taken)
     if route and config.difficulty.min_near_misses:
         _plant_lures(lay, solution, taken, config.difficulty.min_near_misses, rng, most=2 if p.gates else 6,
-                     backward=config.difficulty.design)
+                     backward=config.difficulty.design,
+                     min_depth=config.difficulty.near_miss_depth if config.difficulty.design else 1)
 
     start = _scramble_enough(lay, solution, used, tracks, config, rng, turnable, pivots)
     for mid in sorted(tracks):
         lay.specs[mid] = {**lay.specs[mid], "kind": "track", "track": [pos_to_label(c) for c in _track(lay, start[mid][0], solution[mid][0], rng)]}
     _move_idle_pillars(lay, start, solution, rng)
-    if config.difficulty.min_near_misses > EARLY_MARGIN and not p.gates:
+    margin = EARLY_MARGIN_GATES if p.gates else EARLY_MARGIN
+    if config.difficulty.min_near_misses > margin:
         # fail fast: most rooms are rejected for too few near misses, after traps, glass and the
         # rest are placed. Later pieces raised the count by at most EARLY_MARGIN without gates
         # (measured 2026-12-17), so a room this far short can't pass.
         early = deception_score(lay.board(start), min_depth=config.difficulty.near_miss_depth)
-        if early is not None and early + EARLY_MARGIN < config.difficulty.min_near_misses:
+        if early is not None and early + margin < config.difficulty.min_near_misses:
             raise _Reject("too few near misses")
+    if config.difficulty.design and not p.gates and not p.filters and config.difficulty.step_by_step == "fails":
+        # nothing placed later (traps sit in walls) changes where routes go without gates or glass
+        if backward_idea(lay.board(start), config.difficulty.near_miss_depth) == "real":
+            raise _Reject("working back from the target is the answer")
 
     beam = trace(lay.board(start))
     if beam.lit:

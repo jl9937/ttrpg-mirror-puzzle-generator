@@ -340,6 +340,10 @@ Rejection sampling: cheap, simple and easy to test.
    - A gate's plate goes where a tempting layout's beam crosses (`_place_gates(risky=True)`).
    - Decoy fixed mirrors go only where a wrong route sends the beam; with none, the room is rejected.
    - Hard asks for 2 wrong-order traps.
+   - Working back follows fixed and pivot mirrors (they decide the beam's way on; review of room 50240: a pivot beside the target gave the route away and the check had stopped at it). Designed glass stays more than 3 squares from the target.
+   - Lures (pits on another route's last turn) are only planted on routes long enough to fail after `near_miss_depth` mirrors, so each counts at Hard.
+   - Early rejects: rooms with gates are checked too (margin 3); without gates or glass, working back from the target is checked right after the scramble.
+   - The page searches for a random room in up to 4 helper workers at once and shows the first found.
    Next: build the false routes first (choose 2–3, then place the piece that makes each fail) instead of finding them after the scramble.
 8b. **Loosening** (web page only; ruled by the user 2026-12-17: "it's ok to drop things a little, but if I'm asking for Brutal and you give me Easy, I'd prefer a failure"). Every `relax_after` failed attempts (default 100), one optional element is removed: an inside wall, half the stone pillars, a track mirror (made a plain mirror pillar), a pit, a glass wall or a platform, or 0.1 of beam spread when spread is the problem; the most common rejection reason picks which goes first. The difficulty asked for is never lowered: level settings, encounter length, trap crystals, decoys and mirrors that turn stay as set. With nothing optional left, the attempts run out and generation fails. The page lists what was removed. The command line never loosens.
 9. Compute the cheapest plan from the start (6.2) and the safety report (6.3). Accept if `min_actions ≤ cost ≤ max_actions`. Otherwise retry, up to `max_attempts`, then raise `GenerationFailed` with counts of why attempts were rejected.
