@@ -13,7 +13,13 @@ def test_three_difficulties_shifted_down_one():
     assert list(LEVELS) == ["Easy", "Medium", "Hard"]
     assert LEVELS["Easy"]["min_near_misses"] == 2 and LEVELS["Easy"]["max_near_misses"] == 3  # the old Medium
     assert LEVELS["Medium"]["step_by_step"] == "fails" and LEVELS["Medium"]["near_miss_depth"] == 2  # the old Hard
-    assert LEVELS["Hard"]["near_miss_depth"] == 3 and LEVELS["Hard"]["order_traps"] == 1  # the old Brutal
+    assert LEVELS["Hard"]["near_miss_depth"] == 3 and LEVELS["Hard"]["order_traps"] >= 1  # the old Brutal (2 since the designed rooms)
+
+
+def test_hard_uses_the_designed_rooms():
+    # prototype, 2026-12-17: deception by design, not by chance
+    assert LEVELS["Hard"]["design"] is True and LEVELS["Hard"]["order_traps"] == 2
+    assert not LEVELS["Easy"].get("design") and not LEVELS["Medium"].get("design")
 
 
 def test_hard_and_short_is_not_offered():

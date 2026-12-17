@@ -10,7 +10,7 @@ const SHAPES = ["rectangle", "octagon", "partition", "l_shape", "cross", "notche
 const LEVELS = {
   Easy:   { step_by_step: "any",   min_near_misses: 2, max_near_misses: 3,  near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 3, order_traps: 0 },
   Medium: { step_by_step: "fails", min_near_misses: 3, max_near_misses: 99, near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 3, order_traps: 0 },
-  Hard:   { step_by_step: "fails", min_near_misses: 3, max_near_misses: 99, near_miss_depth: 3, min_bends: 4, min_moved_mirrors: 4, order_traps: 1 },
+  Hard:   { step_by_step: "fails", min_near_misses: 3, max_near_misses: 99, near_miss_depth: 3, min_bends: 4, min_moved_mirrors: 4, order_traps: 2, design: true },
 };
 // Pieces a level suggests when you pick it in Custom settings. Hard also adds a fixed mirror if there is none.
 const LEVEL_PIECES = {
@@ -60,6 +60,7 @@ const FIELDS = [
   ["rules", "diagonal_walls_reflect", "Angled walls reflect", "bool", { advanced: true, box: "pieces" }],
 
   ["difficulty", "party_size", "Party size", "int", { min: 1, max: 8, box: "quick" }],
+  ["difficulty", "design", "Designed deception (prototype)", "bool", { advanced: true, help: "Working back from the target must mislead too; gate plates, decoy fixed mirrors and stained glass go where wrong routes go." }],
   ["difficulty", "order_traps", "Wrong-order traps", "int", { min: 0, max: 5, advanced: true, help: "At least this many part-built answers (the right mirrors, some still to place) set off a trap." }],
   ["difficulty", "step_by_step", "Step by step from the light source", "select", { choices: ["works", "fails", "any"], advanced: true, help: "works: placing mirrors one at a time along the beam solves it, with no trap on the way. fails: the first idea is a near miss." }],
   ["difficulty", "min_near_misses", "Near misses", "int", { min: 0, max: 8, advanced: true, help: "Different first moves that lead to a route that almost works. 0 turns the check off." }],

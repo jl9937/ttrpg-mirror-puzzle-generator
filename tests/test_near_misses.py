@@ -141,3 +141,42 @@ def test_the_first_idea_from_the_light_source():
     assert first_idea(board(), min_depth=1) == "near miss"
     # counting only near misses that fail after 2+ mirrors, the first idea is the real one
     assert first_idea(board(), min_depth=2) == "real"
+
+
+# ---- working backwards from the target (review 2026-12-17: "solved it from the target") ----
+
+def test_the_reversed_room_fires_from_the_target_at_the_source():
+    from mirrorgen.near_miss import reversed_boards
+
+    (rev,) = reversed_boards(board())
+    (e,) = rev.emitters
+    assert e.pos == c("E6") and e.dir == Dir.N  # lit from above (beam going S): fire back north
+    (t,) = [x for x in rev.crystals if x.role == "target"]
+    assert t.pos == c("A3") and t.faces == frozenset({Dir.W})  # the source fired east: arrive going west
+
+
+def test_a_target_lit_from_two_sides_gives_two_reversed_rooms():
+    from mirrorgen.near_miss import reversed_boards
+
+    rows = list(ROOM)
+    rows[4] = "#...*...#"  # a target standing free mid-room at E5
+    rows[5] = "#.......#"
+    rows.append("#########")
+    b = parse_ascii("\n".join(rows), {"A": {"facing": "NE"}, "E5": {"crystals": [{"role": "target", "faces": "SN"}]}})
+    assert {r.emitters[0].dir for r in reversed_boards(b)} == {Dir.N, Dir.S}
+
+
+def test_working_back_from_the_target_first_meets_a_near_miss():
+    from mirrorgen.near_miss import backward_idea
+
+    # back from E6 going north, the first square (E5) turned west ends the beam 2 squares from
+    # the source: a near miss before the real bend at E3
+    assert backward_idea(board()) == "near miss"
+
+
+def test_working_back_is_real_when_the_first_square_back_works():
+    from mirrorgen.near_miss import backward_idea
+
+    rows = ["#########", "#@......#", "#.....A.#", ">.......#", "####*####"]  # E4 is the first square back
+    b = parse_ascii("\n".join(rows), {"A": {"facing": "NE"}, "E5": {"crystals": [{"role": "target", "faces": "S"}]}})
+    assert backward_idea(b) == "real"

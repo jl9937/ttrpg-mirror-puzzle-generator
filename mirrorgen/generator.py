@@ -37,7 +37,7 @@ from mirrorgen.board import Board, Enemy, Mirror, Terrain, parse_ascii
 from mirrorgen.config import FILTER_COLOURS, DifficultyConfig, GenConfig
 from mirrorgen.geometry import Diag, Dir, Pos, label_to_pos, pos_to_label
 from mirrorgen.puzzle import NotSolvable, Puzzle, make_puzzle
-from mirrorgen.near_miss import deception_score, first_idea, plant_lures, real_routes
+from mirrorgen.near_miss import backward_idea, deception_score, first_idea, plant_lures, real_routes
 from mirrorgen.pushing import PushMap, rotation_steps
 from mirrorgen.safety import _apply
 from mirrorgen.solver import search_goal_configs
@@ -1031,7 +1031,8 @@ def _targets_lit(board: Board) -> bool:
     return set(beam.lit) == wanted and not beam.triggered
 
 
-def _place_filters(lay: _Layout, solution, count: int, beam_cells, rng: random.Random, avoid: set = frozenset()) -> None:
+def _place_filters(lay: _Layout, solution, count: int, beam_cells, rng: random.Random, avoid: set = frozenset(),
+                   split_from: dict | None = None) -> None:
     """One filter on the solved beam, with the first target taking its colour; the rest are decoys.
     `avoid`: squares to keep clear (the starting beam, and where mirrors start: a filter under a
     mirror would be lost)."""
@@ -1041,6 +1042,17 @@ def _place_filters(lay: _Layout, solution, count: int, beam_cells, rng: random.R
     mirror_cells = {p for p, _ in solution.values()}
     candidates = sorted(c for c in beam_cells if lay.char(c) == "." and c not in mirror_cells and c not in lay.reserved and c not in avoid)
     rng.shuffle(candidates)
+    if split_from is not None:
+        # review 2026-12-17: glass the beam has to pass anyway decides nothing. Put it where wrong
+        # routes leave the answer's beam: they follow it part way, miss the glass, and arrive the
+        # wrong colour. Best first: the square the most such routes split before.
+        order = list(trace(lay.board(solution)).cells)
+        tried = [set(trace(lay.board(t)).cells) for t in _tempting_layouts(lay, split_from, solution)]
+        at = {c: i for i, c in enumerate(order)}
+
+        def splits(c):
+            return sum(1 for b in tried if c not in b and any(at.get(q, len(order)) < at[c] for q in b))
+        candidates.sort(key=lambda c: -splits(c) if c in at else 0)
     target = lay.targets[0]
     for cell in candidates[:30]:
         lay.put(cell, "$")
@@ -1100,6 +1112,9 @@ def _check_reasoning(lay: _Layout, board: Board, start: dict, solution: dict, d)
             raise _Reject("too few near misses")
         if score is not None and score > d.max_near_misses:
             raise _Reject("too many near misses")
+    if d.design and d.step_by_step == "fails" and backward_idea(board, d.near_miss_depth) == "real":
+        # review 2026-12-17: the party solved it from the target; the first square back must mislead too
+        raise _Reject("working back from the target is the answer")
     if d.step_by_step == "any":
         return
     idea = first_idea(board, d.near_miss_depth)
@@ -1291,6 +1306,8 @@ def _decoy_spots(lay: _Layout, start: dict, solution: dict, level, rng: random.R
     extra = [(q, d) for q in lay.free_floor() if q not in off and q not in seen for d in DIRS
              if open_run(q, d.reverse) and (open_run(q, d.cw) or open_run(q, d.ccw))]
     rng.shuffle(extra)
+    if level.design:
+        extra = []  # review 2026-12-17: a decoy where no wrong route goes fools nobody
     spots = (spots + extra)[:40]  # each try checks shortcuts and near misses: keep it bounded
     fewest_before = fewest_mirrors(lay.board(start)) or 99
 
@@ -1467,7 +1484,7 @@ def _flood(cells: set[Pos], start: Pos) -> set[Pos]:
     return seen
 
 
-def _place_gates(lay: _Layout, start: dict, solution: dict, count: int, rng: random.Random) -> None:
+def _place_gates(lay: _Layout, start: dict, solution: dict, count: int, rng: random.Random, risky: bool = False) -> None:
     """Close a gap in a wall with a door, so the party cannot reach a mirror it has to move, and
     put a pressure plate on the party's side that opens it."""
     room = lay.room
@@ -1497,6 +1514,13 @@ def _place_gates(lay: _Layout, start: dict, solution: dict, count: int, rng: ran
         for c in run:
             lay.put(c, "%")
         lay.pieces["doors"][gid] = sorted(pos_to_label(c) for c in run)
+        if risky:
+            # review 2026-12-17: a plate by the door decides nothing. Put it where some order of
+            # work, or a wrong move, sends the beam: whoever holds the gate open has to watch it.
+            tempting = {c for t in _tempting_layouts(lay, start, solution) for c in trace(lay.board(t)).cells}
+            plates = [c for c in plates if c in tempting]
+            if not plates:
+                raise _Reject("no risky place for the gate's plate")
         plate = rng.choice(plates)
         lay.put(plate, "+")
         lay.pieces[pos_to_label(plate)] = {"plate": [{"open_door": gid}]}
@@ -1682,10 +1706,11 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     if room.entry in beam.cells:
         raise _Reject("the start beam crosses the entry")
     # after the scramble: on the solved beam but not the starting one (review 2026-12-17: it must take effort)
-    _place_filters(lay, solution, p.filters, solved_cells, rng, avoid=set(beam.cells) | {q for q, _ in start.values()})
+    _place_filters(lay, solution, p.filters, solved_cells, rng, avoid=set(beam.cells) | {q for q, _ in start.values()},
+                   split_from=start if config.difficulty.design else None)
     _place_decoys(lay, start, solution, p.decoys, rng)
     _place_traps(lay, start, solution, p.trap_crystals, rng, avoid_build_order=_build_order_safe(config))
-    _place_gates(lay, start, solution, p.gates, rng)
+    _place_gates(lay, start, solution, p.gates, rng, risky=config.difficulty.design)
     board = lay.board(start)
     beam = trace(board)
     if beam.triggered or beam.lit:

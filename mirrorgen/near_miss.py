@@ -273,3 +273,40 @@ def plant_lures(board: Board, keep: set, want: int, rng, most: int = 6) -> list[
         board = replace(board, terrain=tuple(tuple(r) for r in rows))
         pits.append(pit)
     return pits
+
+
+def reversed_boards(board: Board) -> list[Board]:
+    """The room run backwards, once per side the target lights from: the target fires out of that
+    side, and the beam source becomes a target lit by a beam arriving against its firing. Beams
+    retrace their paths (one-sided mirrors reflect the same pair of directions both ways), so a
+    route found here is a route there: this is how a party works back from the target."""
+    from dataclasses import replace
+
+    from mirrorgen.board import Crystal, Emitter
+
+    got = _setup(board)
+    if got is None:
+        return []
+    _, target, _ = got
+    e = board.emitters[0]
+    blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
+    out = []
+    for d in sorted(target.faces, key=lambda d: d.name):
+        back = d.reverse
+        q = (target.pos[0] + back.dx, target.pos[1] + back.dy)
+        if not board.in_bounds(q) or board.terrain_at(q) in blocked:
+            continue
+        crystals = tuple(c for c in board.crystals if c is not target) + (
+            Crystal(target.id, e.pos, "target", frozenset({e.dir.reverse}), target.colour),)
+        out.append(replace(board, emitters=(Emitter(e.id, target.pos, back, e.colour),), crystals=crystals))
+    return out
+
+
+def backward_idea(board: Board, min_depth: int = 1) -> str | None:
+    """`first_idea` for a party working back from the target: "real" if, from some side the target
+    lights from, the first promising square back starts the real route; "near miss" if every side's
+    first promising square is a near miss; None if no side has one (or the room has 2+ beams)."""
+    found = [first_idea(r, min_depth) for r in reversed_boards(board)]
+    if "real" in found:
+        return "real"
+    return "near miss" if "near miss" in found else None

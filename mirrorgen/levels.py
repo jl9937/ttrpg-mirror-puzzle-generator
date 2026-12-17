@@ -25,7 +25,7 @@ LEVELS = {
                "min_bends": 4, "min_moved_mirrors": 3, "order_traps": 0},
     # 3+ that hold up for 3 mirrors, and the right mirrors in a wrong order set off a trap
     "Hard": {"step_by_step": "fails", "min_near_misses": 3, "max_near_misses": 99, "near_miss_depth": 3,
-             "min_bends": 4, "min_moved_mirrors": 4, "order_traps": 1},
+             "min_bends": 4, "min_moved_mirrors": 4, "order_traps": 2, "design": True},
 }
 
 LENGTHS = {

@@ -78,6 +78,7 @@ class DifficultyConfig:
     relax_after: int = 100  # web page: after this many failed attempts, loosen what blocks it most (0: never)
     step_by_step: str = "any"  # works | fails | any: does turning the beam one mirror at a time from the source solve it?
     order_traps: int = 0  # at least this many part-built answers (the right mirrors, some still to place) set off a trap
+    design: bool = False  # prototype (2026-12-17): every piece placed for a job, and working back from the target is checked too
 
 
 @dataclass(frozen=True)
