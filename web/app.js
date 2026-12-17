@@ -9,7 +9,7 @@ const LEVELS = {
   Easy:   { min_rounds: 2, max_rounds: 6,  min_actions: 6,  min_bends: 3, min_moved_mirrors: 2, min_near_misses: 0, min_spread: 0.4 },
   Medium: { min_rounds: 3, max_rounds: 8,  min_actions: 8,  min_bends: 4, min_moved_mirrors: 3, min_near_misses: 2, min_spread: 0.5 },
   Hard:   { min_rounds: 5, max_rounds: 10, min_actions: 12, min_bends: 4, min_moved_mirrors: 3, min_near_misses: 3, min_spread: 0.5 },
-  Brutal: { min_rounds: 7, max_rounds: 14, min_actions: 16, min_bends: 4, min_moved_mirrors: 4, min_near_misses: 3, min_spread: 0.6 },
+  Brutal: { min_rounds: 6, max_rounds: 14, min_actions: 14, min_bends: 4, min_moved_mirrors: 4, min_near_misses: 3, min_spread: 0.5 },
 };
 
 // One entry per setting: [section, key, label, kind, options]. kind: int | num | multi | select | bool | pair.
@@ -67,7 +67,7 @@ const HINTS = [
   ["too few combat rounds", "Add a mirror that can move, or pick an easier level."],
   ["too many combat rounds", "Raise Most combat rounds, or use fewer mirrors."],
   ["too hard", "Raise Most pushes and turns, or use fewer mirrors."],
-  ["shortcut", "Lower Fewest mirrors any answer needs, add inside walls, or use a bigger room."],
+  ["shortcut", "The room leaves too little space for a long beam route. Use fewer inside walls (partition and two rooms already have a wall: 2 or fewer), fewer track mirrors or stone pillars, or lower Fewest mirrors any answer needs."],
   ["no place for a gate", "Use the two rooms or partition shape, or set Gates to 0."],
   ["planner", "Use fewer mirrors or a less crowded room (fewer pillars, pits or walls)."],
   ["cheapest plan not proven", "Use fewer mirrors or a less crowded room (fewer pillars, pits or walls)."],
