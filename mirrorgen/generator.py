@@ -556,6 +556,48 @@ def _scramble(lay: _Layout, solution: dict[str, tuple[Pos, Diag]], used: set[str
     return start
 
 
+SCRAMBLE_TRIES = 12
+
+
+def push_estimate(board: Board, solution: dict[str, tuple[Pos, Diag]]) -> int | None:
+    """A quick estimate of the actions to undo a scramble: for each mirror, the fewest pushes to
+    bring it back on its own (ignoring the others) plus the quarter turns. None if a mirror can't
+    get back at all."""
+    from mirrorgen.pushing import PushMap, rotation_steps
+
+    pm = PushMap(board, allow_pull=False)
+    total = 0
+    for mid, (pos, facing) in solution.items():
+        m = board.mirrors[mid]
+        if m.kind in ("static", "reflective_wall"):
+            continue
+        dist = pm.distances(m).get(pos)
+        if dist is None:
+            return None
+        total += dist + rotation_steps(m.facing, facing)
+    return total
+
+
+def _scramble_enough(lay: _Layout, solution: dict, used: set[str], tracks: set[str], config: GenConfig,
+                     rng: random.Random) -> dict:
+    """Scramble until undoing it looks like at least min_actions, so that the expensive planner
+    isn't run on rooms that are bound to be too easy. Keeps the hardest scramble it finds."""
+    want = config.difficulty.min_actions
+    best, best_est = None, -1
+    for _ in range(SCRAMBLE_TRIES):
+        start = _scramble(lay, solution, used, tracks, config, rng)
+        est = push_estimate(lay.board(start), solution)
+        if est is None:
+            continue
+        if est > best_est:
+            best, best_est = start, est
+        if est >= want:
+            return start
+    if best is None or best_est < want * 3 // 4:
+        raise _Reject("too easy")
+    return best
+
+
 def _track(lay: _Layout, a: Pos, b: Pos, rng: random.Random) -> list[Pos]:
     """A straight run of floor through a and b, reaching a little past both."""
     d = Dir.E if a[1] == b[1] else Dir.S
@@ -1025,7 +1067,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     if route and config.difficulty.min_near_misses:
         _plant_lures(lay, solution, taken, config.difficulty.min_near_misses, rng, most=2 if p.gates else 6)
 
-    start = _scramble(lay, solution, used, tracks, config, rng)
+    start = _scramble_enough(lay, solution, used, tracks, config, rng)
     for mid in sorted(tracks):
         lay.specs[mid] = {"kind": "track", "track": [pos_to_label(c) for c in _track(lay, start[mid][0], solution[mid][0], rng)]}
     _move_idle_pillars(lay, start, solution, rng)
@@ -1043,6 +1085,12 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     if beam.triggered or beam.lit:
         raise _Reject("the start sets off a trap")
 
+    if config.difficulty.min_near_misses:  # cheap: check before the planner runs
+        from mirrorgen.near_miss import deception_score
+
+        score = deception_score(board)
+        if score is not None and score < config.difficulty.min_near_misses:
+            raise _Reject("too few near misses")
     try:
         puzzle = make_puzzle(board, config.rules, name=config.name, seed=seed, max_nodes=PLAN_NODES, goal_max_nodes=GOAL_NODES, max_layouts=PLAN_LAYOUTS, max_unknown=PLAN_UNKNOWN)
     except NotSolvable:
@@ -1070,12 +1118,6 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         raise _Reject("the cheapest solution uses too few mirrors")
     if beam_spread(final, end.cells) < d.min_spread:
         raise _Reject("the solved beam doesn't spread across the room")
-    if d.min_near_misses:
-        from mirrorgen.near_miss import deception_score
-
-        score = deception_score(puzzle.board)
-        if score is not None and score < d.min_near_misses:
-            raise _Reject("too few near misses")
     if idle_terrain(puzzle):
         raise _Reject("a pit, glass wall or pillar plays no part")
     if len({a.mirror_id for a in puzzle.plan}) < d.min_moved_mirrors:

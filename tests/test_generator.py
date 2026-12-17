@@ -375,3 +375,14 @@ def test_cli_generates_puzzle_folders(tmp_path):
     folders = sorted(p.name for p in (tmp_path / "out").iterdir())
     assert folders == ["index.html", "test-5", "test-6"]  # plus a page showing them all
     assert (tmp_path / "out" / "test-5" / "solution.svg").exists()
+
+
+def test_push_estimate_counts_pushes_and_turns_to_put_each_mirror_back():
+    from mirrorgen.generator import push_estimate
+    from mirrorgen.geometry import Diag
+
+    rows = ["#######", "#@....#", ">.....#", "#..A..#", "#.....#", "#######"]
+    board = parse_ascii("\n".join(rows), {"A": {"facing": "NE"}})
+    # A at D4 must go back to D3 (one push north from D5) facing SE (one quarter turn)
+    assert push_estimate(board, {"A": ((3, 2), Diag.SE)}) == 2
+    assert push_estimate(board, {"A": ((3, 3), Diag.NE)}) == 0
