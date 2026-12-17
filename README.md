@@ -165,9 +165,11 @@ room is to work out. The
 presets are Hard and Long, except `mixed` and `doors`, which ask for fewer near
 misses so they generate in reasonable time.
 
-When a room keeps failing, the web page loosens settings (every 100 failed
-attempts, then everything at once halfway) and says what it changed. The
-command line never does.
+When a room keeps failing, the web page removes optional elements, one every
+100 failed attempts: inside walls, stone pillars, track mirrors, pits, glass,
+platforms. It never lowers the difficulty or the encounter length; with
+nothing optional left, it fails. It says what it removed. The command line
+never does this.
 
 ### The web page
 

@@ -391,21 +391,28 @@ def test_push_estimate_counts_pushes_and_turns_to_put_each_mirror_back():
 # --- loosening (user, 2026-12-17: "if we can't find a room in 250, we should loosen something") --
 
 
-def test_after_relax_after_failures_the_generator_loosens_what_blocks_it():
+def test_loosening_strips_optional_elements_and_never_the_difficulty():
     from mirrorgen.generator import _loosen
 
-    config = cfg(difficulty={"min_near_misses": 6}, room={"interior_walls": 3})
+    config = cfg(difficulty={"min_near_misses": 6, "min_actions": 12, "max_actions": 30}, room={"interior_walls": 1},
+                 pieces={"pillars": 2})
     looser, what = _loosen(config, "too few near misses")
-    assert looser.difficulty.min_near_misses == 5 and "near misses" in what.lower()
-    looser, what = _loosen(config, "no winding route without a shortcut")
-    assert looser.room.interior_walls == 2 and "walls" in what.lower()
+    assert looser.room.interior_walls == 0 and "walls" in what.lower()
+    looser, what = _loosen(looser, "too easy")
+    assert looser.pieces.pillars == 1
+    while (got := _loosen(looser, "too few near misses")) is not None:
+        looser = got[0]
+    # nothing optional left: the difficulty asked for is untouched
+    assert (looser.difficulty.min_near_misses, looser.difficulty.min_actions) == (6, 12)
+    assert looser.pieces.trap_crystals == config.pieces.trap_crystals
 
 
-def test_generate_reports_what_it_loosened():
+def test_with_nothing_optional_left_the_generator_fails_rather_than_go_easy():
     relaxed = []
-    config = cfg(difficulty={"min_near_misses": 20, "max_attempts": 600, "relax_after": 15})  # 20: never met as it is
-    p = generate(config, 1, relaxed=relaxed)
-    assert p is not None and any("near misses" in r.lower() for r in relaxed)
+    config = cfg(difficulty={"min_near_misses": 20, "max_attempts": 60, "relax_after": 10})  # 20: never met
+    with pytest.raises(GenerationFailed):
+        generate(config, 1, relaxed=relaxed)
+    assert relaxed and not any("near misses" in r.lower() for r in relaxed)
 
 
 def test_relax_after_zero_never_loosens():

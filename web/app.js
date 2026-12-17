@@ -562,7 +562,7 @@ function show(out, fresh = false) {
 function showRelaxed(relaxed) {
   if (!relaxed || !relaxed.length) return;
   const p = document.createElement("div");
-  p.textContent = `To find a room, the generator loosened: ${relaxed.join("; ")}. Your settings above are unchanged.`;
+  p.textContent = `To find a room, the generator removed: ${relaxed.join("; ")}. Your settings above are unchanged.`;
   $("hint").appendChild(p);
 }
 

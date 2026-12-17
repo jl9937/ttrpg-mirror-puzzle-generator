@@ -39,7 +39,7 @@ from mirrorgen.puzzle import NotSolvable, Puzzle, make_puzzle
 from mirrorgen.solver import search_goal_configs
 from mirrorgen.templates import Room, RoomError, build_room
 
-GOAL_NODES = 100_000
+GOAL_NODES = 1_000_000  # rooms with fixed or pivot mirrors need up to ~10x the old 100k (measured 2026-12-17)
 PICK_NODES = 20_000  # picking a solution only needs some good layouts, not all of them
 PLAN_LAYOUTS = 40  # goal layouts to plan before giving up on a room (each up to PLAN_NODES)
 PLAN_UNKNOWN = 3  # layouts that may run out of nodes before a room is given up
@@ -79,15 +79,7 @@ def generate(config: GenConfig, seed: int, progress=None, relaxed: list | None =
             since[str(r)] += 1
             if progress is not None:
                 progress(i + 1, attempts, reasons.most_common(1)[0][0])
-            if relaxed is not None and every and i + 1 == attempts * 3 // 4:
-                config, what = _last_resort(config)
-                relaxed.append(what)
-                since.clear()
-            elif relaxed is not None and every and i + 1 == attempts // 2:
-                config, what = _fall_back(config)
-                relaxed.append(what)
-                since.clear()
-            elif relaxed is not None and every and (i + 1) % every == 0:
+            if relaxed is not None and every and (i + 1) % every == 0:
                 for why, _n in since.most_common():
                     looser = _loosen(config, why)
                     if looser is not None:
@@ -99,105 +91,56 @@ def generate(config: GenConfig, seed: int, progress=None, relaxed: list | None =
     raise GenerationFailed(f"no puzzle after {attempts} attempts ({detail})", reasons)
 
 
-def _fall_back(config: GenConfig):
-    """Halfway through the attempts with no room: loosen everything at once, to about the web
-    page's Medium level and Normal encounter length in an emptier room."""
-    r, p, d = config.room, config.pieces, config.difficulty
-    looser = replace(
-        config,
-        room=replace(r, interior_walls=min(r.interior_walls, 1)),
-        pieces=replace(p, pillars=min(p.pillars, 4), track_mirrors=0, movable_mirrors=p.movable_mirrors + p.track_mirrors,
-                       trap_crystals=min(p.trap_crystals, 3)),
-        difficulty=replace(d, step_by_step="any", min_near_misses=min(d.min_near_misses, 2), max_near_misses=max(d.max_near_misses, 3),
-                           min_actions=min(d.min_actions, 8), min_rounds=min(d.min_rounds, 3), max_rounds=max(d.max_rounds, 8),
-                           min_spread=min(d.min_spread, 0.4), min_bends=min(d.min_bends, 3)),
-    )
-    return looser, "halfway with no room: everything loosened to about Medium and Normal length (fewer walls, pillars and traps; no track mirrors)"
-
-
-def _last_resort(config: GenConfig):
-    """Three quarters through the attempts with no room: keep the room's shape and mirrors' number,
-    drop what makes rooms hard to plan (pivots, mirrors that can't turn, platforms, pits, glass,
-    decoys, walls) and ask only for an easy room."""
-    r, p, d = config.room, config.pieces, config.difficulty
-    movable = p.movable_mirrors + p.track_mirrors + p.pivot_mirrors
-    looser = replace(
-        config,
-        room=replace(r, interior_walls=0),
-        pieces=replace(p, movable_mirrors=movable, track_mirrors=0, pivot_mirrors=0, turnable_mirrors=movable,
-                       pillars=min(p.pillars, 2), pits=0, glass=0, platforms=0, decoys=0, trap_crystals=min(p.trap_crystals, 2)),
-        difficulty=replace(d, step_by_step="any", min_near_misses=0, max_near_misses=max(d.max_near_misses, 99),
-                           min_actions=min(d.min_actions, 6), max_actions=max(d.max_actions, 30), min_rounds=1,
-                           max_rounds=max(d.max_rounds, 8), min_spread=min(d.min_spread, 0.3), min_bends=min(d.min_bends, 3),
-                           min_moved_mirrors=min(d.min_moved_mirrors, 3)),
-    )
-    return looser, ("three quarters with no room: last resort, an easy room of the same shape "
-                    "(every mirror pushed and turned; no walls inside, platforms, pits, glass or decoys)")
-
-
 def _loosen(config: GenConfig, why: str):
-    """One step looser for a rejection reason: (new config, what changed), or None if nothing
-    behind that reason can be loosened. Names match the web page's labels."""
+    """One optional element fewer (user, 2026-12-17: strip back optional elements, but never
+    lower the difficulty asked for; after that, fail). Returns (new config, what changed), or
+    None when nothing optional is left. Never touched: the level's settings (near misses, step by
+    step, fewest mirrors), the encounter length, trap crystals, decoys, mirrors that turn.
+    The reason picks what goes first; names match the web page's labels."""
     r, p, d = config.room, config.pieces, config.difficulty
 
-    def room(label, **kw):
-        k, v = next(iter(kw.items()))
-        return replace(config, room=replace(r, **kw)), f"{label} {getattr(r, k)} → {v}"
-
-    def pieces(label, **kw):
-        k, v = next(iter(kw.items()))
-        return replace(config, pieces=replace(p, **kw)), f"{label} {getattr(p, k)} → {v}"
-
-    def diff(label, **kw):
-        k, v = next(iter(kw.items()))
-        return replace(config, difficulty=replace(d, **kw)), f"{label} {getattr(d, k)} → {v}"
-
-    def crowd():  # a less crowded room
-        if p.pillars > 2:
-            return pieces("Stone pillars", pillars=p.pillars // 2)
+    def walls():
         if r.interior_walls > 0:
-            return room("Walls inside the room", interior_walls=r.interior_walls - 1)
-        return None
+            return replace(config, room=replace(r, interior_walls=r.interior_walls - 1)), f"Walls inside the room {r.interior_walls} → {r.interior_walls - 1}"
 
-    if "shortcut" in why:
-        if r.interior_walls > 0:
-            return room("Walls inside the room", interior_walls=r.interior_walls - 1)
-        if p.pillars > 2:
-            return pieces("Stone pillars", pillars=p.pillars // 2)
-        if d.min_bends > 3:
-            return diff("Fewest mirrors any answer needs", min_bends=d.min_bends - 1)
-        return None
-    if "track mirror" in why:
+    def pillars():
+        if p.pillars > 0:
+            n = p.pillars // 2
+            return replace(config, pieces=replace(p, pillars=n)), f"Stone pillars {p.pillars} → {n}"
+
+    def tracks():
         if p.track_mirrors > 0:
-            c = replace(config, pieces=replace(p, track_mirrors=p.track_mirrors - 1, movable_mirrors=p.movable_mirrors + 1))
-            return c, "one track mirror became a mirror pillar"
-        return crowd()
-    if "can't turn" in why:
-        if p.turnable_mirrors < p.movable_mirrors + p.track_mirrors:
-            return pieces("Mirrors that can turn", turnable_mirrors=p.turnable_mirrors + 1)
-        return crowd()
-    if "too few near misses" in why and d.min_near_misses > 0:
-        return diff("Near misses", min_near_misses=d.min_near_misses - 1)
-    if "too many near misses" in why:
-        return diff("Most near misses", max_near_misses=d.max_near_misses + 1)
-    if "first idea" in why or "step by step" in why:
-        return diff("Step by step from the light source", step_by_step="any")
-    if "sets off a trap" in why or "trap crystals" in why:
-        if p.trap_crystals > 0:
-            return pieces("Trap crystals", trap_crystals=p.trap_crystals - 1)
-        return None
-    if "too few combat rounds" in why and d.min_rounds > 1:
-        return diff("Fewest combat rounds", min_rounds=d.min_rounds - 1)
-    if "too easy" in why and d.min_actions > 0:
-        return diff("Fewest pushes and turns", min_actions=max(0, d.min_actions - max(2, d.min_actions // 4)))
-    if "too many combat rounds" in why:
-        return diff("Most combat rounds", max_rounds=d.max_rounds + 2)
-    if "too hard" in why:
-        return diff("Most pushes and turns", max_actions=d.max_actions + 5)
-    if "spread" in why and d.min_spread > 0:
-        return diff("Beam spread", min_spread=round(max(0.0, d.min_spread - 0.1), 2))
-    if any(k in why for k in ("planner", "not proven", "crowded", "nowhere")):
-        return crowd()
+            return (replace(config, pieces=replace(p, track_mirrors=p.track_mirrors - 1, movable_mirrors=p.movable_mirrors + 1)),
+                    "one track mirror became a mirror pillar")
+
+    def pits():
+        if p.pits > 0:
+            return replace(config, pieces=replace(p, pits=p.pits - 1)), f"Pits {p.pits} → {p.pits - 1}"
+
+    def glass():
+        if p.glass > 0:
+            return replace(config, pieces=replace(p, glass=p.glass - 1)), f"Glass walls {p.glass} → {p.glass - 1}"
+
+    def platforms():
+        if p.platforms > 0:
+            return replace(config, pieces=replace(p, platforms=p.platforms - 1)), f"Platforms {p.platforms} → {p.platforms - 1}"
+
+    def spread():
+        if d.min_spread > 0:
+            v = round(max(0.0, d.min_spread - 0.1), 2)
+            return replace(config, difficulty=replace(d, min_spread=v)), f"Beam spread {d.min_spread} → {v}"
+
+    order = [walls, pillars, tracks, pits, glass, platforms]
+    if "track mirror" in why:
+        order = [tracks, pillars, walls, pits, glass, platforms]
+    elif "spread" in why:
+        order = [spread] + order
+    elif any(k in why for k in ("planner", "not proven", "nowhere", "crowded")):
+        order = [pillars, tracks, walls, pits, glass, platforms]
+    for step in order:
+        got = step()
+        if got is not None:
+            return got
     return None
 
 
