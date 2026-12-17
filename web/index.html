@@ -21,19 +21,21 @@
   <form id="settings" autocomplete="off">
     <div class="row">
       <label>Start from <select id="preset"></select></label>
+      <button type="button" id="reset" class="small" title="Undo your changes: go back to this preset's settings">Reset to preset</button>
       <label>Seed <input id="seed" type="number" min="1" step="1" value="1"></label>
-      <button type="button" id="random-seed" title="Pick a random seed">Random</button>
+      <label title="Pick a new seed each time you press Generate. Untick it to make the same puzzle again."><input type="checkbox" id="new-seed" checked> New seed each time</label>
     </div>
     <div id="sections"></div>
     <div class="row actions">
       <button type="submit" id="generate" class="go" disabled>Loading…</button>
-      <button type="button" id="seed-generate" class="needs-python" disabled title="Pick a new seed, keep the settings, and generate">New seed + generate</button>
-      <button type="button" id="random-settings" class="needs-python" disabled title="Pick a random mix of room shapes and pieces (room size and difficulty stay)">Random settings</button>
-      <button type="button" id="random-generate" class="needs-python" disabled title="Pick random settings and a new seed, and generate">Random settings + generate</button>
+      <button type="button" id="random-settings" class="needs-python" disabled title="Pick a random mix of room shapes and pieces (room size and difficulty stay); then press Generate">Random settings</button>
       <button type="button" id="cancel" hidden>Cancel</button>
       <span id="status" role="status"></span>
     </div>
+    <div id="hint" class="hint"></div>
   </form>
+
+  <div id="history-row" class="row history" hidden>Earlier puzzles: <span id="history"></span></div>
 
   <section id="result" hidden>
     <div class="row result-head">

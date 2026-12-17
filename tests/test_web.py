@@ -58,7 +58,7 @@ def test_impossible_settings_say_why_generation_failed():
     raw = fast(preset("default"))
     raw["difficulty"].update(max_attempts=2, min_actions=29, max_actions=30)
     out = json.loads(generate_json(json.dumps(raw)))
-    assert set(out) == {"error"} and "attempts" in out["error"]
+    assert set(out) == {"error", "reasons"} and "attempts" in out["error"]  # reasons: so the page can say what to loosen
 
 
 def test_site_build_has_the_page_the_package_and_the_presets(tmp_path):
@@ -122,3 +122,33 @@ def test_random_settings_usually_generate():
         out = json.loads(generate_json(json.dumps({**raw, "seed": seed})))
         ok += "error" not in out
     assert ok >= 11
+
+
+# --- usability: live checks, progress, why it failed --------------------------------------
+
+from mirrorgen.web import check_json
+
+
+def test_check_names_the_field_with_the_problem():
+    out = json.loads(check_json(json.dumps({"pieces": {"decoys": 1, "filters": 0}})))
+    assert out["error"] and out["field"] == "pieces.decoys"
+    assert json.loads(check_json(json.dumps({}))) == {"ok": True}
+
+
+def test_generate_reports_progress_and_why_it_failed():
+    seen = []
+    settings = {"seed": 1, "difficulty": {"max_attempts": 3, "min_actions": 60, "max_actions": 60, "max_rounds": 99}}
+    out = json.loads(generate_json(json.dumps(settings), lambda attempt, total, top: seen.append((attempt, total, top))))
+    assert out["error"]
+    assert sum(out["reasons"].values()) == 3
+    assert [s[:2] for s in seen] == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_a_fixed_mirror_type_turned_by_a_plate_sets_the_plates():
+    from mirrorgen.config import parse_config
+
+    p = parse_config({"pieces": {"mirror_types": [
+        {"name": "Pillar", "push": True, "count": 4},
+        {"name": "Plate mirror", "push": False, "turn": False, "plate": True, "count": 1},
+    ]}}).pieces
+    assert (p.static_mirrors, p.plates) == (1, 1)

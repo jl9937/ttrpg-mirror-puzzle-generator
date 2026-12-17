@@ -61,15 +61,18 @@ class _Reject(Exception):
     pass
 
 
-def generate(config: GenConfig, seed: int) -> Puzzle:
+def generate(config: GenConfig, seed: int, progress=None) -> Puzzle:
+    """`progress(attempt, attempts, top_reason)`, if given, is called after each rejected attempt."""
     rng = random.Random(seed)
     reasons: Counter = Counter()
     attempts = config.difficulty.max_attempts
-    for _ in range(attempts):
+    for i in range(attempts):
         try:
             return _attempt(config, rng, seed)
         except _Reject as r:
             reasons[str(r)] += 1
+            if progress is not None:
+                progress(i + 1, attempts, reasons.most_common(1)[0][0])
     detail = ", ".join(f"{why} ×{n}" for why, n in reasons.most_common())
     raise GenerationFailed(f"no puzzle after {attempts} attempts ({detail})", reasons)
 

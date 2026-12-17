@@ -4,10 +4,19 @@
 const SIDES = ["N", "E", "S", "W"];
 const SHAPES = ["rectangle", "octagon", "partition", "l_shape", "cross", "notched", "two_rooms"];
 
+// Difficulty levels: each sets these [difficulty] settings together. "Custom" is any other mix.
+const LEVELS = {
+  Easy:   { min_rounds: 2, max_rounds: 6,  min_actions: 6,  min_bends: 3, min_moved_mirrors: 2, min_near_misses: 0, min_spread: 0.4 },
+  Medium: { min_rounds: 3, max_rounds: 8,  min_actions: 8,  min_bends: 4, min_moved_mirrors: 3, min_near_misses: 2, min_spread: 0.5 },
+  Hard:   { min_rounds: 5, max_rounds: 10, min_actions: 12, min_bends: 4, min_moved_mirrors: 3, min_near_misses: 3, min_spread: 0.5 },
+  Brutal: { min_rounds: 7, max_rounds: 14, min_actions: 16, min_bends: 4, min_moved_mirrors: 4, min_near_misses: 3, min_spread: 0.6 },
+};
+
 // One entry per setting: [section, key, label, kind, options]. kind: int | num | multi | select | bool | pair.
-// Settings marked advanced sit in a closed "More" box. The names match the TOML configs (README).
+// `box` puts a setting in another section's box; `advanced` puts it in that box's closed "More".
+// The names match the TOML configs (README).
 const FIELDS = [
-  ["room", "template", "Room shapes (one is picked per puzzle)", "multi", { choices: SHAPES }],
+  ["room", "template", "Room shapes (one is picked per puzzle)", "multi", { choices: SHAPES, help: "Gates need a gap in a wall: two rooms or partition." }],
   ["room", "width", "Width in squares", "int", { min: 9, max: 60 }],
   ["room", "height", "Height in squares", "int", { min: 9, max: 40 }],
   ["room", "interior_walls", "Walls inside the room", "int", { min: 0, max: 12 }],
@@ -17,9 +26,8 @@ const FIELDS = [
   ["room", "corner_cut", "Corner cut (octagon)", "int", { min: 0, max: 13, advanced: true }],
   ["room", "wall_length", "Inside wall length (shortest, longest)", "pair", { min: 2, max: 36, advanced: true }],
 
-  ["pieces", "plates", "Pressure plates that turn a fixed mirror", "int", { min: 0, max: 8, help: "Needs as many fixed mirrors (a mirror type that can't be pushed or turned)." }],
   ["pieces", "platforms", "Platforms (each with a plate that lowers it)", "int", { min: 0, max: 2 }],
-  ["pieces", "gates", "Gates (each with a plate that opens it)", "int", { min: 0, max: 2, help: "Needs a gap in a wall: two_rooms or partition shapes work best." }],
+  ["pieces", "gates", "Gates (each with a plate that opens it)", "int", { min: 0, max: 2, help: "Needs the two rooms or partition shape." }],
   ["pieces", "filters", "Stained glass (colour filters)", "int", { min: 0, max: 3, help: "The first one colours the beam the target needs, and makes the exit a coloured door." }],
   ["pieces", "decoys", "Decoy crystals", "int", { min: 0, max: 2, help: "Needs stained glass." }],
   ["pieces", "trap_crystals", "Trap crystals", "int", { min: 0, max: 12 }],
@@ -27,101 +35,73 @@ const FIELDS = [
   ["pieces", "pillars", "Stone pillars", "int", { min: 0, max: 30 }],
   ["pieces", "pits", "Pits", "int", { min: 0, max: 20 }],
   ["pieces", "glass", "Glass walls", "int", { min: 0, max: 20 }],
+  ["rules", "max_players_on_plates", "PCs who may stand on plates", "int", { min: 0, max: 6, box: "pieces" }],
   ["pieces", "reflective_walls", "Mirrored walls", "int", { min: 0, max: 8, advanced: true }],
   ["pieces", "splitters", "Beam splitters", "int", { min: 0, max: 2, advanced: true }],
   ["pieces", "emitters", "Beam sources", "int", { min: 1, max: 2, advanced: true }],
   ["pieces", "targets", "Target crystals", "int", { min: 1, max: 2, advanced: true, help: "Two targets need two beam sources or a splitter." }],
-
-  ["rules", "max_players_on_plates", "PCs who may stand on plates", "int", { min: 0, max: 6 }],
-  ["rules", "beam_crossing", "Two beams may cross", "select", { choices: ["allowed", "forbidden"], advanced: true }],
-  ["rules", "allow_pull", "Mirrors can be pulled", "bool", { advanced: true }],
-  ["rules", "diagonal_walls_reflect", "Angled walls reflect", "bool", { advanced: true }],
+  ["rules", "beam_crossing", "Two beams may cross", "select", { choices: ["allowed", "forbidden"], advanced: true, box: "pieces" }],
+  ["rules", "allow_pull", "Mirrors can be pulled", "bool", { advanced: true, box: "pieces" }],
+  ["rules", "diagonal_walls_reflect", "Angled walls reflect", "bool", { advanced: true, box: "pieces" }],
 
   ["difficulty", "party_size", "Party size", "int", { min: 1, max: 8 }],
-  ["difficulty", "min_rounds", "Fewest combat rounds", "int", { min: 1, max: 20, help: "Rounds for the party to carry out the answer, once they know it." }],
-  ["difficulty", "max_rounds", "Most combat rounds", "int", { min: 1, max: 20 }],
-  ["difficulty", "min_mirrors_in_solution", "Mirrors the answer must use", "int", { min: 1, max: 8 }],
-  ["difficulty", "min_bends", "Fewest mirrors any answer needs", "int", { min: 0, max: 8, help: "No shortcut: however the party places mirrors, the beam needs at least this many to reach the target." }],
-  ["difficulty", "min_moved_mirrors", "Mirrors the party must move", "int", { min: 0, max: 8, help: "Pushed or turned in the cheapest answer." }],
-  ["difficulty", "min_spread", "Beam spread (0–1)", "num", { min: 0, max: 1, step: 0.05, help: "How far the solved beam must reach across the room, both ways. 0.5: at least half the rows and half the columns." }],
+  ["difficulty", "min_rounds", "Fewest combat rounds", "int", { min: 1, max: 20, advanced: true, help: "Rounds for the party to carry out the answer, once they know it." }],
+  ["difficulty", "max_rounds", "Most combat rounds", "int", { min: 1, max: 20, advanced: true }],
   ["difficulty", "min_actions", "Fewest pushes and turns", "int", { min: 0, max: 60, advanced: true }],
+  ["difficulty", "min_bends", "Fewest mirrors any answer needs", "int", { min: 0, max: 8, advanced: true, help: "No shortcut: however the party places mirrors, the beam needs at least this many to reach the target." }],
+  ["difficulty", "min_moved_mirrors", "Mirrors the party must move", "int", { min: 0, max: 8, advanced: true, help: "Pushed or turned in the cheapest answer." }],
+  ["difficulty", "min_near_misses", "Near misses", "int", { min: 0, max: 8, advanced: true, help: "Different first moves that lead to a route that almost works. 0 turns the check off." }],
+  ["difficulty", "min_spread", "Beam spread (0–1)", "num", { min: 0, max: 1, step: 0.05, advanced: true, help: "How far the solved beam must reach across the room, both ways." }],
+  ["difficulty", "min_mirrors_in_solution", "Mirrors the answer must use", "int", { min: 1, max: 8, advanced: true }],
   ["difficulty", "max_actions", "Most pushes and turns", "int", { min: 0, max: 60, advanced: true }],
   ["difficulty", "keep_in_place", "Mirrors that start in place", "int", { min: 0, max: 7, advanced: true }],
   ["difficulty", "speed", "Speed in squares (30 ft = 6)", "int", { min: 2, max: 12, advanced: true }],
   ["difficulty", "max_attempts", "Attempts before giving up", "int", { min: 1, max: 5000, advanced: true }],
 ];
-const SECTION_NAMES = { room: "Room", pieces: "Pieces", rules: "Rules", difficulty: "Difficulty" };
+const BOXES = { room: "Room", pieces: "Pieces and rules", difficulty: "Difficulty" };
+
+// What to loosen when a reason keeps rejecting rooms (generator.py's _Reject messages).
+const HINTS = [
+  ["near misses", "Lower Near misses (Difficulty → More), or pick an easier level."],
+  ["too easy", "Add a mirror that can move, or pick an easier level."],
+  ["too few combat rounds", "Add a mirror that can move, or pick an easier level."],
+  ["too many combat rounds", "Raise Most combat rounds, or use fewer mirrors."],
+  ["too hard", "Raise Most pushes and turns, or use fewer mirrors."],
+  ["shortcut", "Lower Fewest mirrors any answer needs, add inside walls, or use a bigger room."],
+  ["no place for a gate", "Use the two rooms or partition shape, or set Gates to 0."],
+  ["planner", "Use fewer mirrors or a less crowded room (fewer pillars, pits or walls)."],
+  ["cheapest plan not proven", "Use fewer mirrors or a less crowded room (fewer pillars, pits or walls)."],
+  ["track mirror", "Use fewer track mirrors or fewer stone pillars."],
+  ["can't turn has nowhere", "Let one more mirror type turn, or use fewer stone pillars."],
+  ["spread", "Lower Beam spread, or use a squarer room."],
+  ["crowded", "Use a bigger room or fewer pieces."],
+];
+const hintFor = (reason) => (HINTS.find(([k]) => reason.includes(k)) || [, "Try another seed or an easier level."])[1];
 
 const $ = (id) => document.getElementById(id);
 let presets = {};
 let worker = null;
 let workerReady = false;
-let current = null; // the last result
+let generating = false;
+let current = null; // the result on show
+const past = []; // the last few results
 let timer = null;
+let dirty = false; // the form differs from the preset it was loaded from
+let valid = true;
 
 // ---- the form -------------------------------------------------------------------------------
-
-// ---- mirror types: a named mix of push / turn / track, and how many of each ---------------------
-// They become [pieces] mirror_types; Python turns them into the piece counts (config.py).
-
-function typeRow(t) {
-  const tr = document.createElement("tr");
-  const box = (k) => `<td><input type="checkbox" data-k="${k}"${t[k] ? " checked" : ""}></td>`;
-  tr.innerHTML = `<td><input type="text" data-k="name" value="${(t.name || "").replace(/"/g, "&quot;")}" required></td>`
-    + box("push") + box("turn") + box("track")
-    + `<td><input type="number" data-k="count" min="0" max="8" value="${t.count ?? 0}" required></td>`
-    + `<td><button type="button" class="small" data-act="copy" title="Copy this type">Copy</button>`
-    + `<button type="button" class="small" data-act="delete" title="Remove this type">✕</button></td>`;
-  tr.querySelector('[data-act="copy"]').addEventListener("click", () => tr.after(typeRow({ ...readTypeRow(tr), name: readTypeRow(tr).name + " copy", count: 0 })));
-  tr.querySelector('[data-act="delete"]').addEventListener("click", () => tr.remove());
-  return tr;
-}
-
-function readTypeRow(tr) {
-  const v = (k) => tr.querySelector(`[data-k="${k}"]`);
-  return { name: v("name").value.trim() || "Mirror", push: v("push").checked, turn: v("turn").checked,
-           track: v("track").checked, count: Number(v("count").value) };
-}
-
-function buildTypes() {
-  const fs = document.createElement("fieldset");
-  fs.className = "types";
-  fs.innerHTML = `<legend>Mirror types</legend>
-    <small>By default a mirror is pushed and can't be turned. Give a type <b>turn</b> to let the party turn it,
-    <b>track</b> to make it slide on a track, or neither push nor turn for a fixed mirror.</small>
-    <table><thead><tr><th>Name</th><th>Push</th><th>Turn</th><th>Track</th><th>How many</th><th></th></tr></thead>
-    <tbody id="types"></tbody></table>
-    <button type="button" id="new-type" class="small">New type</button>`;
-  fs.querySelector("#new-type").addEventListener("click", () => $("types").appendChild(typeRow({ name: "New mirror", push: true, count: 1 })));
-  return fs;
-}
-
-// The types a config describes: its own mirror_types, or ones made from the plain counts.
-function typesOf(pieces) {
-  if (Array.isArray(pieces.mirror_types) && pieces.mirror_types.length) return pieces.mirror_types;
-  const movable = pieces.movable_mirrors ?? 4, track = pieces.track_mirrors ?? 0;
-  let turn = pieces.turnable_mirrors ?? 0;
-  const turnMovable = Math.min(turn, movable), turnTrack = Math.min(turn - turnMovable, track);
-  return [
-    { name: "Mirror pillar", push: true, turn: false, track: false, count: movable - turnMovable },
-    { name: "Turning mirror", push: true, turn: true, track: false, count: turnMovable },
-    { name: "Track mirror", push: true, turn: false, track: true, count: track - turnTrack },
-    { name: "Turning track mirror", push: true, turn: true, track: true, count: turnTrack },
-    { name: "Pivot mirror", push: false, turn: true, track: false, count: pieces.pivot_mirrors ?? 0 },
-    { name: "Fixed mirror", push: false, turn: false, track: false, count: pieces.static_mirrors ?? 0 },
-  ].filter((t, i) => t.count > 0 || i < 2);
-}
 
 function buildForm() {
   const holder = $("sections");
   holder.appendChild(buildTypes());
-  for (const section of Object.keys(SECTION_NAMES)) {
+  for (const box of Object.keys(BOXES)) {
     const fs = document.createElement("fieldset");
-    fs.innerHTML = `<legend>${SECTION_NAMES[section]}</legend>`;
+    fs.innerHTML = `<legend>${BOXES[box]}</legend>`;
+    if (box === "difficulty") fs.appendChild(levelElement());
     const more = document.createElement("details");
     more.innerHTML = "<summary>More</summary>";
     for (const [sec, key, label, kind, opt] of FIELDS) {
-      if (sec !== section) continue;
+      if ((opt.box || sec) !== box) continue;
       (opt.advanced ? more : fs).appendChild(fieldElement(sec, key, label, kind, opt));
     }
     if (more.children.length > 1) fs.appendChild(more);
@@ -129,10 +109,30 @@ function buildForm() {
   }
 }
 
+function levelElement() {
+  const div = document.createElement("div");
+  div.className = "field";
+  div.innerHTML = `<span>Level<small>Sets the settings under More together. Change any of them and this says Custom.</small></span>
+    <select id="level">${[...Object.keys(LEVELS), "Custom"].map((l) => `<option>${l}</option>`).join("")}</select>`;
+  div.querySelector("select").addEventListener("change", (e) => {
+    const set = LEVELS[e.target.value];
+    if (!set) return;
+    for (const [k, v] of Object.entries(set)) $(`difficulty.${k}`).value = v;
+    changed();
+  });
+  return div;
+}
+
+function matchLevel() {
+  const level = Object.keys(LEVELS).find((l) => Object.entries(LEVELS[l]).every(([k, v]) => Number($(`difficulty.${k}`).value) === v));
+  $("level").value = level || "Custom";
+}
+
 function fieldElement(sec, key, label, kind, opt) {
   const id = `${sec}.${key}`;
   const div = document.createElement("div");
   div.className = "field" + (kind === "multi" && opt.choices.length > 4 ? " wide" : "");
+  div.dataset.field = id;
   const help = opt.help ? `<small>${opt.help}</small>` : "";
   let control;
   if (kind === "int" || kind === "num") {
@@ -146,8 +146,102 @@ function fieldElement(sec, key, label, kind, opt) {
   } else {
     control = `<span class="choices" id="${id}">${opt.choices.map((c) => `<label><input type="checkbox" value="${c}"> ${c.replace("_", " ")}</label>`).join("")}</span>`;
   }
-  div.innerHTML = `<span>${label}${help}</span>${control}`;
+  div.innerHTML = `<span>${label}${help}</span>${control}<div class="field-error" hidden></div>`;
   return div;
+}
+
+// ---- mirror types: a named mix of push / turn / track, and how many of each ---------------------
+// They become [pieces] mirror_types; Python turns them into the piece counts (config.py).
+
+function meaning(t) {
+  if (t.track) return t.turn ? "slides on a track; turns" : "slides on a track; keeps its facing";
+  if (t.push) return t.turn ? "pushed and turned" : "pushed; keeps its facing";
+  if (t.turn) return "turns where it stands; never moves";
+  return t.plate ? "fixed; a pressure plate turns it" : "fixed; never moves";
+}
+
+function typeRow(t) {
+  const tr = document.createElement("tr");
+  const box = (k, title) => `<td><input type="checkbox" data-k="${k}" title="${title}"${t[k] ? " checked" : ""}></td>`;
+  tr.innerHTML = `<td><input type="text" data-k="name" value="${(t.name || "").replace(/"/g, "&quot;")}" required>`
+    + `<small class="meaning"></small></td>`
+    + box("push", "The party can push it") + box("turn", "The party can turn it") + box("track", "It slides on a track")
+    + box("plate", "A pressure plate turns it (fixed mirrors only)")
+    + `<td><input type="number" data-k="count" min="0" max="8" value="${t.count ?? 0}" required></td>`
+    + `<td class="row-buttons"><button type="button" class="small" data-act="copy" title="Copy this type">Copy</button>`
+    + `<button type="button" class="small" data-act="delete" title="Remove this type">✕</button></td>`;
+  tr.querySelector('[data-act="copy"]').addEventListener("click", () => {
+    tr.after(typeRow({ ...readTypeRow(tr), name: readTypeRow(tr).name + " copy", count: 1 }));
+    changed();
+  });
+  tr.querySelector('[data-act="delete"]').addEventListener("click", () => {
+    tr.remove();
+    changed();
+  });
+  refreshRow(tr);
+  return tr;
+}
+
+function refreshRow(tr) {
+  const t = readTypeRow(tr);
+  const plate = tr.querySelector('[data-k="plate"]');
+  plate.disabled = t.push || t.turn || t.track;
+  if (plate.disabled) plate.checked = false;
+  tr.querySelector(".meaning").textContent = meaning(readTypeRow(tr));
+}
+
+function readTypeRow(tr) {
+  const v = (k) => tr.querySelector(`[data-k="${k}"]`);
+  return { name: v("name").value.trim() || "Mirror", push: v("push").checked, turn: v("turn").checked,
+           track: v("track").checked, plate: v("plate").checked, count: Number(v("count").value) };
+}
+
+function typeTotal() {
+  const types = [...$("types").querySelectorAll("tr")].map(readTypeRow);
+  const n = (f) => types.filter(f).reduce((s, t) => s + t.count, 0);
+  const all = n(() => true), move = n((t) => t.push || t.track), turn = n((t) => t.turn), fixed = n((t) => !t.push && !t.track && !t.turn);
+  $("types-total").textContent = `${all} mirror${all === 1 ? "" : "s"}: ${move} can move, ${turn} can turn, ${fixed} fixed.`;
+}
+
+function buildTypes() {
+  const fs = document.createElement("fieldset");
+  fs.className = "types";
+  fs.dataset.field = "pieces.mirror_types";
+  fs.innerHTML = `<legend>Mirror types</legend>
+    <small>By default a mirror is pushed and can't be turned. Tick <b>Turn</b> to let the party turn it,
+    <b>Track</b> to make it slide on a track, or leave Push and Turn off for a fixed mirror (tick <b>Plate</b> to have a pressure plate turn it).</small>
+    <table><thead><tr><th>Name</th><th>Push</th><th>Turn</th><th>Track</th><th>Plate</th><th>How many</th><th></th></tr></thead>
+    <tbody id="types"></tbody></table>
+    <div class="row"><button type="button" id="new-type" class="small">New type</button><span id="types-total"></span></div>
+    <div class="field-error" hidden></div>`;
+  fs.querySelector("#new-type").addEventListener("click", () => {
+    $("types").appendChild(typeRow({ name: "New mirror", push: true, count: 1 }));
+    changed();
+  });
+  fs.addEventListener("change", (e) => {
+    const tr = e.target.closest("tr");
+    if (tr) refreshRow(tr);
+  });
+  return fs;
+}
+
+// The types a config describes: its own mirror_types, or ones made from the plain counts.
+function typesOf(pieces) {
+  if (Array.isArray(pieces.mirror_types) && pieces.mirror_types.length) {
+    return pieces.mirror_types.map((t) => (Array.isArray(t) ? Object.fromEntries(t) : t));
+  }
+  const movable = pieces.movable_mirrors ?? 4, track = pieces.track_mirrors ?? 0, statics = pieces.static_mirrors ?? 0;
+  const turn = pieces.turnable_mirrors ?? 0, plates = Math.min(pieces.plates ?? 0, statics);
+  const turnMovable = Math.min(turn, movable), turnTrack = Math.min(turn - turnMovable, track);
+  return [
+    { name: "Mirror pillar", push: true, count: movable - turnMovable },
+    { name: "Turning mirror", push: true, turn: true, count: turnMovable },
+    { name: "Track mirror", push: true, track: true, count: track - turnTrack },
+    { name: "Turning track mirror", push: true, turn: true, track: true, count: turnTrack },
+    { name: "Pivot mirror", turn: true, count: pieces.pivot_mirrors ?? 0 },
+    { name: "Fixed mirror", count: statics - plates },
+    { name: "Plate mirror", plate: true, count: plates },
+  ].filter((t, i) => t.count > 0 || i < 2);
 }
 
 function setForm(raw) {
@@ -168,6 +262,9 @@ function setForm(raw) {
       $(id).value = value;
     }
   }
+  if (raw.seed) $("seed").value = raw.seed;
+  matchLevel();
+  typeTotal();
 }
 
 function readForm() {
@@ -193,11 +290,58 @@ function readForm() {
     }
   }
   const types = [...$("types").querySelectorAll("tr")].map(readTypeRow);
-  for (const k of ["movable_mirrors", "track_mirrors", "static_mirrors", "turnable_mirrors", "pivot_mirrors"]) delete raw.pieces[k];
+  for (const k of ["movable_mirrors", "track_mirrors", "static_mirrors", "turnable_mirrors", "pivot_mirrors", "plates"]) delete raw.pieces[k];
   raw.pieces.mirror_types = types;
   raw.seed = Number($("seed").value) || 1;
   delete raw.count;
   return raw;
+}
+
+// ---- checking as you type ---------------------------------------------------------------------
+
+let checkTimer = null;
+
+function changed() {
+  dirty = true;
+  matchLevel();
+  typeTotal();
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(check, 250);
+}
+
+function check() {
+  if (!workerReady || generating) return;
+  worker.postMessage({ type: "check", settings: readForm() });
+}
+
+// Config errors name settings as in the TOML files ("[difficulty] min_moved_mirrors"): use the page's labels.
+function plainError(message) {
+  let text = message.replace(/^\[\w+\] /, "");
+  for (const [, key, label] of FIELDS) text = text.replace(new RegExp(`\\b${key}\\b`, "g"), `"${label}"`);
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+function showCheck(out) {
+  if (out.error) out.error = plainError(out.error);
+  for (const el of document.querySelectorAll(".field-error")) el.hidden = true;
+  for (const el of document.querySelectorAll(".has-error")) el.classList.remove("has-error");
+  valid = !out.error;
+  if (out.error) {
+    const holder = out.field && document.querySelector(`[data-field="${out.field}"]`);
+    const box = holder ? holder.querySelector(":scope > .field-error") : null;
+    if (box) {
+      box.textContent = out.error;
+      box.hidden = false;
+      holder.classList.add("has-error");
+      holder.closest("details")?.setAttribute("open", "");
+      setStatus("Fix the setting marked in red first.", true);
+    } else {
+      setStatus(out.error, true);
+    }
+  } else if ($("status").classList.contains("error")) {
+    setStatus("");
+  }
+  idle();
 }
 
 // ---- generating -----------------------------------------------------------------------------
@@ -211,24 +355,27 @@ function startWorker() {
       workerReady = true;
       setStatus("");
       idle();
+      check();
+    } else if (msg.type === "checked") {
+      showCheck(JSON.parse(msg.json));
+    } else if (msg.type === "progress") {
+      progress = msg;
     } else if (msg.type === "result") {
       finish();
       const out = JSON.parse(msg.json);
-      if (out.error) setStatus(out.error, true);
-      else show(out);
+      if (out.error) failed(out);
+      else show(out, true);
     } else if (msg.type === "settings") {
+      finish();
       const out = JSON.parse(msg.json);
       if (out.error) {
-        finish();
         setStatus(out.error, true);
         return;
       }
       setForm(out);
-      if (msg.then) run();
-      else {
-        finish();
-        setStatus("Random settings picked: press Generate, or change them first.");
-      }
+      dirty = true;
+      check();
+      setStatus("Random settings picked: press Generate, or change them first.");
     } else if (msg.type === "failed") {
       finish();
       setStatus(msg.message, true);
@@ -239,8 +386,11 @@ function startWorker() {
   setStatus("Loading Python in your browser (the first time takes a few seconds)…");
 }
 
+let progress = null;
+
 function idle() {
-  $("generate").disabled = !workerReady;
+  generating = false;
+  $("generate").disabled = !workerReady || !valid;
   for (const b of document.querySelectorAll(".needs-python")) b.disabled = !workerReady;
   $("generate").textContent = "Generate";
   $("cancel").hidden = true;
@@ -254,39 +404,71 @@ function finish() {
 function setStatus(text, error = false) {
   $("status").textContent = text;
   $("status").className = error ? "error" : "";
+  $("hint").replaceChildren();
 }
 
 const newSeed = () => ($("seed").value = 1 + Math.floor(Math.random() * 99999));
 
 function busy() {
+  generating = true;
   $("generate").disabled = true;
+  $("generate").textContent = "Generating…";
   for (const b of document.querySelectorAll(".needs-python")) b.disabled = true;
 }
 
 function generate(event) {
   event?.preventDefault();
-  if (!$("settings").reportValidity() || !workerReady) return;
+  if (!$("settings").reportValidity() || !workerReady || !valid) return;
+  if ($("new-seed").checked) newSeed();
   run();
 }
 
 // Random settings from the form's current ones (Python picks them, so they are always valid).
-function randomSettings(thenGenerate) {
+function randomSettings() {
   if (!workerReady) return;
-  newSeed();
   busy();
-  if (thenGenerate) $("cancel").hidden = false;
   setStatus("Picking random settings…");
-  worker.postMessage({ type: "random", settings: readForm(), seed: Number($("seed").value), then: thenGenerate });
+  worker.postMessage({ type: "random", settings: readForm(), seed: 1 + Math.floor(Math.random() * 99999) });
 }
 
 function run() {
   const started = Date.now();
+  progress = null;
   busy();
   $("cancel").hidden = false;
-  const tick = () => setStatus(`Generating and solving… ${Math.round((Date.now() - started) / 1000)} s (big rooms with many pieces can take a minute)`);
+  saveToUrl();
+  const tick = () => {
+    const s = Math.round((Date.now() - started) / 1000);
+    setStatus(progress
+      ? `Attempt ${progress.attempt} of ${progress.total} · rejected most often: ${progress.top} · ${s} s`
+      : `Generating and solving… ${s} s`);
+  };
   tick();
-  timer = setInterval(tick, 1000);
+  timer = setInterval(tick, 500);
   worker.postMessage({ type: "generate", settings: readForm() });
+}
+
+function failed(out) {
+  setStatus(out.error, true);
+  const reasons = Object.entries(out.reasons || {}).sort((a, b) => b[1] - a[1]).slice(0, 2);
+  const tips = [...new Set(reasons.map(([r]) => hintFor(r)))];
+  const hint = $("hint");
+  const p = document.createElement("div");
+  p.textContent = "What to try: " + (tips.join(" ") || "another seed, or an easier level.");
+  hint.appendChild(p);
+  const names = Object.keys(LEVELS);
+  const at = names.indexOf($("level").value);
+  if (at > 0) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = `Try ${names[at - 1]} and generate`;
+    b.addEventListener("click", () => {
+      $("level").value = names[at - 1];
+      $("level").dispatchEvent(new Event("change"));
+      setTimeout(generate, 400); // after the check comes back
+    });
+    hint.appendChild(b);
+  }
 }
 
 function cancel() {
@@ -296,16 +478,61 @@ function cancel() {
   setStatus("Cancelled.");
 }
 
-function show(out) {
+function show(out, fresh = false) {
   current = out;
+  if (fresh) {
+    past.unshift(out);
+    past.length = Math.min(past.length, 8);
+    drawHistory();
+  }
   $("result").hidden = false;
   $("result-title").textContent = out.name;
   $("result-meta").textContent = `${out.cost} actions (${out.pushes} pushes), about ${out.rounds} rounds for ${out.party_size} PCs`;
   $("initial-map").innerHTML = out.initial_svg;
   $("solution-map").innerHTML = out.solution_svg;
   $("notes").innerHTML = markdownToHtml(out.notes);
-  setStatus("");
-  $("result").scrollIntoView({ behavior: "smooth" });
+  for (const b of $("history").querySelectorAll("button")) b.classList.toggle("current", b.dataset.name === out.name);
+  if (fresh) {
+    setStatus("");
+    $("result").scrollIntoView({ behavior: "smooth" });
+  }
+}
+
+function drawHistory() {
+  $("history-row").hidden = past.length < 2;
+  $("history").replaceChildren(...past.map((h) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "small";
+    b.dataset.name = h.name;
+    b.textContent = `${h.name} · ${h.cost} actions`;
+    b.addEventListener("click", () => show(h));
+    return b;
+  }));
+}
+
+// ---- keeping the settings: in the page address, so a reload or a bookmark keeps them -------
+
+function saveToUrl() {
+  const state = { preset: $("preset").value, settings: readForm() };
+  history_replace("#" + encodeURIComponent(JSON.stringify(state)));
+}
+
+function history_replace(hash) {
+  window.history.replaceState(null, "", hash);
+}
+
+function loadFromUrl() {
+  if (location.hash.length < 2) return false;
+  try {
+    const state = JSON.parse(decodeURIComponent(location.hash.slice(1)));
+    if (presets[state.preset]) $("preset").value = state.preset;
+    setForm(state.settings);
+    dirty = true;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ---- the notes as HTML ----------------------------------------------------------------------
@@ -470,19 +697,31 @@ async function main() {
   const names = Object.keys(presets);
   const first = names.includes("default") ? "default" : names[0];
   $("preset").innerHTML = names.map((n) => `<option${n === first ? " selected" : ""}>${n}</option>`).join("");
+  let shown = $("preset").value;
   const load = () => {
     setForm(presets[$("preset").value]);
     $("seed").value = presets[$("preset").value].seed || 1;
+    shown = $("preset").value;
+    dirty = false;
+    check();
   };
-  load();
-  $("preset").addEventListener("change", load);
-  $("random-seed").addEventListener("click", newSeed);
-  $("seed-generate").addEventListener("click", () => {
-    newSeed();
-    generate();
+  if (!loadFromUrl()) load();
+  shown = $("preset").value;
+  $("preset").addEventListener("change", () => {
+    if (dirty && !confirm(`Replace your changes with the ${$("preset").value} preset?`)) {
+      $("preset").value = shown;
+      return;
+    }
+    load();
   });
-  $("random-settings").addEventListener("click", () => randomSettings(false));
-  $("random-generate").addEventListener("click", () => randomSettings(true));
+  $("reset").addEventListener("click", () => {
+    if (!dirty || confirm(`Undo your changes and go back to the ${$("preset").value} preset?`)) load();
+  });
+  $("settings").addEventListener("input", changed);
+  $("settings").addEventListener("change", (e) => {
+    if (e.target.id !== "level" && e.target.id !== "preset") changed();
+  });
+  $("random-settings").addEventListener("click", randomSettings);
   $("settings").addEventListener("submit", generate);
   $("cancel").addEventListener("click", cancel);
   $("pdf").addEventListener("click", () => makePdf().catch((e) => setStatus(`PDF failed: ${e}`, true)));

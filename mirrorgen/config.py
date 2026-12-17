@@ -98,7 +98,7 @@ def _build(cls, raw: dict[str, Any], section: str):
     return cls(**values)
 
 
-MIRROR_TYPE_KEYS = {"name", "push", "turn", "track", "count"}
+MIRROR_TYPE_KEYS = {"name", "push", "turn", "track", "plate", "count"}
 
 
 def _apply_mirror_types(pieces: dict) -> dict:
@@ -109,14 +109,17 @@ def _apply_mirror_types(pieces: dict) -> dict:
     if not isinstance(types, list):
         raise ConfigError("[pieces] mirror_types must be a list of types")
     counts = dict(movable_mirrors=0, track_mirrors=0, static_mirrors=0, turnable_mirrors=0, pivot_mirrors=0)
+    plates = 0
     for i, t in enumerate(types):
         where = f"[pieces] mirror type {i + 1} ({t.get('name', '?') if isinstance(t, dict) else t!r})"
         if not isinstance(t, dict) or set(t) - MIRROR_TYPE_KEYS:
             raise ConfigError(f"{where}: give name, push, turn, track and count only")
-        push, turn, track = (t.get(k, False) for k in ("push", "turn", "track"))
+        push, turn, track, plate = (t.get(k, False) for k in ("push", "turn", "track", "plate"))
         count = t.get("count", 0)
-        if not all(isinstance(v, bool) for v in (push, turn, track)):
-            raise ConfigError(f"{where}: push, turn and track must be true or false")
+        if not all(isinstance(v, bool) for v in (push, turn, track, plate)):
+            raise ConfigError(f"{where}: push, turn, track and plate must be true or false")
+        if plate and (push or turn or track):
+            raise ConfigError(f"{where}: only a fixed mirror (no push, turn or track) can be turned by a pressure plate")
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             raise ConfigError(f"{where}: count must be a whole number, 0 or more")
         if track:
@@ -129,6 +132,10 @@ def _apply_mirror_types(pieces: dict) -> dict:
             counts["static_mirrors"] += count
         if turn and (push or track):
             counts["turnable_mirrors"] += count
+        if plate:
+            plates += count
+    if any(isinstance(t, dict) and "plate" in t for t in types):
+        counts["plates"] = plates  # the types say which fixed mirrors have a plate
     return {**pieces, **counts, "mirror_types": tuple(tuple(sorted(t.items())) for t in types)}
 
 

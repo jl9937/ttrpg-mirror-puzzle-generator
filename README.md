@@ -135,7 +135,12 @@ mirror_types = [
 ```
 
 On the web page the **Mirror types** box does the same: copy a type, change it,
-or add a new one.
+or add a new one. A fixed type can have `plate = true`: a pressure plate turns it.
+
+The page checks the settings as you change them and marks the one that can't
+work. While it generates it shows the attempt count and the most common reason
+rooms are rejected; if it gives up, it says what to loosen. The settings live
+in the page address, so a reload or a bookmark keeps them.
 
 ### The web page
 

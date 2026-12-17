@@ -19,7 +19,29 @@ from mirrorgen.puzzle_io import to_json
 from mirrorgen.render_svg import svg_map
 
 
-def generate_json(settings: str) -> str:
+def _field(message: str) -> str | None:
+    """The form field a config error is about: '[pieces] decoys are ...' -> 'pieces.decoys'."""
+    import re
+
+    m = re.match(r"\[(\w+)\] (?:mirror type|(\w+))", message)
+    if not m:
+        return None
+    return "pieces.mirror_types" if m.group(2) is None else f"{m.group(1)}.{m.group(2)}"
+
+
+def check_json(settings: str) -> str:
+    """Check settings without generating: {"ok": true} or {"error", "field"}."""
+    try:
+        raw = json.loads(settings)
+        if not isinstance(raw, dict):
+            raise ValueError("settings must be a JSON object")
+        parse_config({k: v for k, v in raw.items() if k != "count"})
+    except (ValueError, TypeError, ConfigError) as e:
+        return json.dumps({"error": str(e), "field": _field(str(e))})
+    return json.dumps({"ok": True})
+
+
+def generate_json(settings: str, progress=None) -> str:
     try:
         raw = json.loads(settings)
         if not isinstance(raw, dict):
@@ -29,9 +51,9 @@ def generate_json(settings: str) -> str:
     except (ValueError, TypeError, ConfigError) as e:
         return json.dumps({"error": str(e)})
     try:
-        p = generate(config, config.seed)
+        p = generate(config, config.seed, progress)
     except GenerationFailed as e:
-        return json.dumps({"error": f"No puzzle with these settings: {e}. Try another seed, or loosen the difficulty."})
+        return json.dumps({"error": f"No puzzle with these settings: {e}.", "reasons": dict(e.reasons)})
     name = f"{p.name}-{p.seed}"
     final = p.final_board()
     est = p.rounds()

@@ -41,10 +41,21 @@ figcaption { font-weight: 600; margin-bottom: .3rem; }
 #notes th, #notes td { border: 1px solid #ccc; padding: .2rem .6rem; }
 #notes blockquote { margin: 0; padding-left: 1rem; border-left: 3px solid #999; color: #333; font-style: italic; }
 
-.types small { display: block; color: #555; font-size: .8rem; margin-bottom: .4rem; }
+.types > small { display: block; color: #555; font-size: .8rem; margin-bottom: .4rem; }
 .types table { border-collapse: collapse; width: 100%; font-size: .9rem; }
-.types th { text-align: left; font-weight: 500; color: #444; padding: .1rem .2rem; }
-.types td { padding: .15rem .2rem; }
+.types th { text-align: left; font-weight: 500; color: #444; padding: .1rem .2rem; white-space: nowrap; }
+.types td { padding: .15rem .2rem; vertical-align: top; }
+.types td:first-child { width: 100%; }
 .types input[type=text] { width: 100%; }
-.types input[type=number] { width: 3.5rem; }
+.types input[type=number] { width: 3.2rem; }
+.types .meaning { display: block; color: #666; font-size: .75rem; }
+.types .row-buttons { white-space: nowrap; }
+#types-total { color: #444; font-size: .85rem; }
 button.small { padding: .1rem .45rem; font-size: .8rem; margin-left: .2rem; }
+.field-error { grid-column: 1 / -1; color: #a00; font-size: .82rem; }
+.has-error { outline: 2px solid #c33; outline-offset: 2px; border-radius: 3px; }
+.hint { margin-top: .5rem; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; color: #333; }
+.hint:empty { display: none; }
+.history { margin-top: 1rem; color: #444; }
+.history button.current { background: #111; color: #fff; }
+@media (min-width: 1000px) { fieldset.types { grid-column: span 2; } }
