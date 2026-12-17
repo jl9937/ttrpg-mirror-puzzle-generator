@@ -76,7 +76,7 @@ window where the beam passes.
 | Trap crystal | Explodes when hit |
 | Pillar | Blocks the beam and people. Drawn as a black square, like a wall |
 | Pit | The beam passes over it. People can't cross it. A mirror pushed in falls and is lost for good |
-| Glass wall | The beam passes through it. People and mirrors can't |
+| Glass window | 2–4 squares of a wall. The beam passes through; people and mirrors can't. The answer may or may not use it |
 | Pressure plate | Works only while someone, or a mirror pillar, stands on it: turns a mirror, lowers a platform or opens a gate |
 | Platform | Raised, it blocks the beam and people. A pressure plate lowers it |
 | Gate | A door inside the room, shut until its pressure plate is held. It always blocks the beam |
@@ -172,7 +172,13 @@ Pieces are placed to make the party think (from a review of a Brutal room,
   answer built in any order, plus one wrong push or turn.
 - Stained glass is on the solved beam, never the starting one.
 - A platform's plate is in the beam, while someone stands on it, in some order
-  of work: step on it too soon and get hit. You can change them; the level's checks still decide how hard the
+  of work: step on it too soon and get hit.
+- Glass is a window of 2–4 squares in an inside wall.
+- The target crystal lights from any open side. It is usually set into a wall
+  (an inside wall too) and sometimes stands free mid-room, solid like a pillar.
+- At Brutal, near misses hold up for 3 mirrors before they fail, the decoy fixed
+  mirror goes where the most wrong routes lean on it, and building the right
+  answer in a wrong order sets off a trap (`order_traps`). You can change them; the level's checks still decide how hard the
 room is to work out. The
 presets are Hard and Long, except `mixed` and `doors`, which ask for fewer near
 misses so they generate in reasonable time.

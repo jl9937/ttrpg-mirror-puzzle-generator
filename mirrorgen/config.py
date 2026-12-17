@@ -77,6 +77,7 @@ class DifficultyConfig:
     near_miss_depth: int = 1  # count only near misses that fail after this many mirrors or more
     relax_after: int = 100  # web page: after this many failed attempts, loosen what blocks it most (0: never)
     step_by_step: str = "any"  # works | fails | any: does turning the beam one mirror at a time from the source solve it?
+    order_traps: int = 0  # at least this many part-built answers (the right mirrors, some still to place) set off a trap
 
 
 @dataclass(frozen=True)

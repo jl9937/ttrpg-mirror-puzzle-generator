@@ -8,12 +8,12 @@ const SHAPES = ["rectangle", "octagon", "partition", "l_shape", "cross", "notche
 // Easy: turning the beam one mirror at a time from the source works, and no trap goes off on the way.
 // Medium: 2-3 routes that look right until a few mirrors are in place.
 // Hard: 3+ such routes, and the first idea from the source is one of them.
-// Brutal: 5+, the same. "Custom" is any other mix.
+// Brutal: 3+ that hold up for 3 mirrors, and the right mirrors in a wrong order set off a trap. "Custom" is any other mix.
 const LEVELS = {
   Easy:   { step_by_step: "works", min_near_misses: 0, max_near_misses: 0,  near_miss_depth: 2, min_bends: 3, min_moved_mirrors: 2 },
   Medium: { step_by_step: "any",   min_near_misses: 2, max_near_misses: 3,  near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 3 },
   Hard:   { step_by_step: "fails", min_near_misses: 3, max_near_misses: 99, near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 3 },
-  Brutal: { step_by_step: "fails", min_near_misses: 5, max_near_misses: 99, near_miss_depth: 2, min_bends: 4, min_moved_mirrors: 4 },
+  Brutal: { step_by_step: "fails", min_near_misses: 3, max_near_misses: 99, near_miss_depth: 3, min_bends: 4, min_moved_mirrors: 4, order_traps: 1 },
 };
 // Pieces each level suggests when you pick it (you can change them; the checks above still decide
 // how hard the room really is). Brutal also adds a fixed mirror if there is none: a free bend to plan around.
@@ -54,7 +54,7 @@ const FIELDS = [
   ["pieces", "enemies", "Enemies to place", "int", { min: 0, max: 12 }],
   ["pieces", "pillars", "Stone pillars", "int", { min: 0, max: 30 }],
   ["pieces", "pits", "Pits", "int", { min: 0, max: 20 }],
-  ["pieces", "glass", "Glass walls", "int", { min: 0, max: 20 }],
+  ["pieces", "glass", "Glass windows", "int", { min: 0, max: 4, help: "2–4 squares of glass set into an inside wall. The beam passes; people don't. The answer may or may not use them." }],
   ["rules", "max_players_on_plates", "PCs who may stand on plates", "int", { min: 0, max: 6, box: "pieces" }],
   ["pieces", "reflective_walls", "Mirrored walls", "int", { min: 0, max: 8, advanced: true }],
   ["pieces", "splitters", "Beam splitters", "int", { min: 0, max: 2, advanced: true }],
@@ -65,6 +65,7 @@ const FIELDS = [
   ["rules", "diagonal_walls_reflect", "Angled walls reflect", "bool", { advanced: true, box: "pieces" }],
 
   ["difficulty", "party_size", "Party size", "int", { min: 1, max: 8 }],
+  ["difficulty", "order_traps", "Wrong-order traps", "int", { min: 0, max: 5, advanced: true, help: "At least this many part-built answers (the right mirrors, some still to place) set off a trap." }],
   ["difficulty", "step_by_step", "Step by step from the light source", "select", { choices: ["works", "fails", "any"], advanced: true, help: "works: placing mirrors one at a time along the beam solves it, with no trap on the way. fails: the first idea is a near miss." }],
   ["difficulty", "min_near_misses", "Near misses", "int", { min: 0, max: 8, advanced: true, help: "Different first moves that lead to a route that almost works. 0 turns the check off." }],
   ["difficulty", "max_near_misses", "Most near misses", "int", { min: 0, max: 99, advanced: true }],

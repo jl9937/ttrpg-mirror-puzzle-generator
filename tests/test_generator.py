@@ -193,7 +193,7 @@ def test_bad_interior_wall_settings(room, words):
 
 # ---- generator ---------------------------------------------------------------------------
 
-FAST = cfg(room={"interior_walls": 3}, difficulty={"min_actions": 4, "max_actions": 16, "min_mirrors_in_solution": 2, "max_attempts": 200})
+FAST = cfg(room={"interior_walls": 3}, difficulty={"min_actions": 4, "max_actions": 16, "min_mirrors_in_solution": 2, "max_attempts": 400})
 
 
 # ---- spread ------------------------------------------------------------------------------

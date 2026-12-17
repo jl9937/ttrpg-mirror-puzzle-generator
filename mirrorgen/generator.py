@@ -227,8 +227,19 @@ def _border_cells(lay: _Layout) -> list[tuple[Pos, Dir]]:
     return out
 
 
-def _target_spec(lay: _Layout, faces: Dir) -> dict:
-    spec = {"role": "target", "faces": faces.name}
+def _open_faces(lay: _Layout, pos: Pos) -> str:
+    """Every travel direction that reaches `pos` from a square a beam can cross (user, 2026-12-17:
+    a target lights from any open side)."""
+    room = lay.room
+
+    def opens(q: Pos) -> bool:
+        return 0 <= q[0] < room.width and 0 <= q[1] < room.height and lay.char(q) in OPEN_CHARS
+
+    return "".join(d.name for d in DIRS if opens(_step(pos, d.reverse)))
+
+
+def _target_spec(lay: _Layout, faces) -> dict:
+    spec = {"role": "target", "faces": faces if isinstance(faces, str) else faces.name}
     if lay.room.exit:
         spec["opens"] = lay.room.exit  # an open room: lighting the target is the goal itself
     lay.targets.append(spec)
@@ -301,6 +312,14 @@ def fewest_mirrors(board: Board) -> int | None:
 IDLE_KINDS = (Terrain.PIT, Terrain.GLASS, Terrain.PILLAR)
 
 
+def _in_a_wall(board: Board, pos: Pos) -> bool:
+    """Glass with wall or glass on both sides along one axis: part of a wall, not a lone square."""
+    def solid(q: Pos) -> bool:
+        return not board.in_bounds(q) or board.terrain_at(q) in (Terrain.WALL, Terrain.GLASS) or q in board.crystals_at
+
+    return any(solid(_step(pos, d)) and solid(_step(pos, d.reverse)) for d in (Dir.E, Dir.S))
+
+
 def idle_cells(board: Board, plan, kinds=None) -> list[Pos]:
     """Pits, glass walls and pillars that play no part: not on or next to any beam the party
     sees (at the start, after each move of `plan`), not next to a square a mirror stands on along
@@ -328,6 +347,8 @@ def idle_cells(board: Board, plan, kinds=None) -> list[Pos]:
         for x in range(board.width):
             if board.terrain[y][x] not in (kinds or IDLE_KINDS) or (x, y) in near:
                 continue
+            if board.terrain[y][x] is Terrain.GLASS and _in_a_wall(board, (x, y)):
+                continue  # a window in a wall (user, 2026-12-17: it needn't be used, like a decoy)
             if board.terrain[y][x] in (Terrain.PIT, Terrain.GLASS) and _blocks_a_route(board, (x, y)):
                 continue  # it turns a working route into a near miss
             if board.terrain[y][x] is Terrain.PILLAR and fewest is not None:
@@ -354,6 +375,8 @@ def idle_terrain(p: Puzzle) -> list[Pos]:
 
 
 BEAM_PASSES = set(".@_=+")  # floor, entry, pit, glass, plate
+OPEN_CHARS = set(".@_=+$&o")  # what a target can face: those, stained glass, platforms, pillars
+FREE_TARGET_SHARE = 0.3  # how often a route's target stands free mid-room (user, 2026-12-17)
 ROUTE_TRIES = 300
 
 
@@ -421,6 +444,23 @@ def _route_solution(lay: _Layout, rng: random.Random, n_pick: int, need: int, di
         turns, end, last, _ = got
         if trial.char(end) != "#" or end in trial.reserved:
             continue
+        if room.statue is None and rng.random() < FREE_TARGET_SHARE:
+            # stop the last leg mid-room: the target stands free there, like a pillar
+            back = turns[-1][0] if turns else start
+            leg = []
+            q = _step(back, last)
+            while q != end:
+                leg.append(q)
+                q = _step(q, last)
+            spots = [c for c in leg[2:-2] if trial.char(c) == "." and c not in trial.reserved
+                     and all(trial.char(_step(c, d)) in OPEN_CHARS for d in DIRS)]
+            if spots:  # keep it only if it gives no shortcut; else the wall target stays
+                c = rng.choice(spots)
+                t2 = copy.deepcopy(trial)
+                t2.put(c, "*")
+                t2.pieces[pos_to_label(c)] = {"crystals": [{"role": "target", "faces": _open_faces(t2, c)}]}
+                if (fewest_mirrors(t2.board()) or 0) >= diff.min_bends:
+                    end = c
         if room.statue is not None:
             if (end, last.reverse) not in entries:
                 continue
@@ -431,7 +471,7 @@ def _route_solution(lay: _Layout, rng: random.Random, n_pick: int, need: int, di
             trial.put(start, EMITTER_CHAR[d])
             trial.reserved |= {_step(start, d)}
             trial.put(end, "*")
-            trial.pieces[pos_to_label(end)] = {"crystals": [_target_spec(trial, last)]}
+            trial.pieces[pos_to_label(end)] = {"crystals": [_target_spec(trial, _open_faces(trial, end))]}
             trial.reserved |= {_step(end, last.reverse)}
             placements = {mid: (q, _diag(a, b)) for mid, (q, a, b) in zip(MIRROR_LETTERS, turns)}
         bare = trial.board()
@@ -519,6 +559,44 @@ def _scatter(lay: _Layout, rng: random.Random, ch: str, count: int) -> None:
 
 def _beside(cells: set[Pos]) -> set[Pos]:
     return {(x + dx, y + dy) for x, y in cells for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))}
+
+
+def _place_windows(lay: _Layout, rng: random.Random, count: int) -> None:
+    """`count` glass windows (user, 2026-12-17: glass is part of a wall): runs of 2–4 squares of a
+    one-square-thick wall with floor on both sides and wall at both ends. The beam passes through
+    them; people and mirrors don't."""
+    if not count:
+        return
+    room = lay.room
+
+    def open_floor(q: Pos) -> bool:
+        return 0 <= q[0] < room.width and 0 <= q[1] < room.height and lay.char(q) == "." and q not in lay.reserved
+
+    options = []
+    for along, across in ((Dir.E, Dir.S), (Dir.S, Dir.E)):
+        for y in range(room.height):
+            for x in range(room.width):
+                for n in (2, 3, 4):
+                    run = [_step((x, y), along, i) for i in range(n)]
+                    ends = [_step((x, y), along.reverse), _step((x, y), along, n)]
+                    if all(0 <= q[0] < room.width and 0 <= q[1] < room.height for q in run + ends) \
+                            and all(lay.char(q) == "#" for q in run + ends) \
+                            and all(open_floor(_step(q, across)) and open_floor(_step(q, across.reverse)) for q in run):
+                        options.append(run)
+    rng.shuffle(options)
+    used: set[Pos] = set()
+    placed = 0
+    for run in options:
+        if placed == count:
+            break
+        if any(q in used or _step(q, d) in used for q in run for d in DIRS):
+            continue  # windows apart
+        for q in run:
+            lay.put(q, "=")
+        used |= set(run)
+        placed += 1
+    if placed < count:
+        raise _Reject("no wall for a glass window")
 
 
 def _scatter_near(lay: _Layout, rng: random.Random, ch: str, count: int, beam_cells: set[Pos], taken: set[Pos]) -> None:
@@ -1122,27 +1200,42 @@ def _decoy_spots(lay: _Layout, start: dict, solution: dict, level, rng: random.R
     rng.shuffle(extra)
     spots = (spots + extra)[:40]  # each try checks shortcuts and near misses: keep it bounded
     fewest_before = fewest_mirrors(lay.board(start)) or 99
+
+    def put(q: Pos, facing: Diag) -> str:
+        letter = next(lay.fixed_letters)
+        lay.put(q, letter)
+        lay.pieces[letter] = {"facing": facing.name, "kind": "static"}
+        return letter
+
+    def take(q: Pos, letter: str) -> None:
+        lay.put(q, ".")
+        del lay.pieces[letter]
+        lay.fixed_letters = iter([letter, *lay.fixed_letters])
+
+    # score every usable spot, then offer the most convincing first: the one that the most wrong
+    # routes lean on (review 2026-12-17: a decoy should look necessary)
+    scored = []
     for q, d in spots:
         for facing in rng.sample(list(Diag), 4):
             out = reflect(facing, d)
             if out is None or lay.char(_step(q, out)) != ".":
                 continue
-            letter = next(lay.fixed_letters)
-            lay.put(q, letter)
-            lay.pieces[letter] = {"facing": facing.name, "kind": "static"}
+            letter = put(q, facing)
             board = lay.board(start)
             # it must not be usable: a free bend that lets fewer mirrors light the target makes a cheaper answer
             good = not trace(board).lit and _targets_lit(lay.board(solution)) and (fewest_mirrors(board) or 99) >= max(min_bends, fewest_before)
-            if good and level.min_near_misses:
-                good = (deception_score(board, min_depth=level.near_miss_depth) or 0) >= level.min_near_misses
-            if good:
-                keep = yield q  # the caller keeps it (True) or not
-                if keep:
-                    lay.reserved |= {q}
-                    break
-            lay.put(q, ".")
-            del lay.pieces[letter]
-            lay.fixed_letters = iter([letter, *lay.fixed_letters])
+            score = (deception_score(board, min_depth=level.near_miss_depth) or 0) if good else -1
+            take(q, letter)
+            if good and score >= level.min_near_misses:
+                scored.append((-score, len(scored), q, facing))
+                break
+    for _, _, q, facing in sorted(scored):
+        letter = put(q, facing)
+        keep = yield q  # the caller keeps it (True) or not
+        if keep:
+            lay.reserved |= {q}
+            return
+        take(q, letter)
 
 
 def _add_decoy_mirrors(lay: _Layout, start: dict, solution: dict, count: int, config: GenConfig, puzzle: Puzzle, seed: int, rng: random.Random) -> Puzzle:
@@ -1189,6 +1282,21 @@ def _add_decoy_mirrors(lay: _Layout, start: dict, solution: dict, count: int, co
             raise _Reject("no place for a decoy fixed mirror")
         puzzle = replace(answer, party_size=puzzle.party_size, speed=puzzle.speed)
     return puzzle
+
+
+def _order_traps(puzzle: Puzzle) -> int:
+    """How many part-built answers (some of the answer's moved mirrors in place, the rest where
+    they start) set off a trap, with plates stood on or not."""
+    import itertools
+
+    start, final = puzzle.board, puzzle.final_board()
+    moved = [m for m in final.mirrors if final.mirrors[m] != start.mirrors[m]]
+    n = 0
+    for k in range(1, len(moved)):
+        for subset in itertools.combinations(moved, k):
+            b = replace(start, mirrors={**start.mirrors, **{m: final.mirrors[m] for m in subset}})
+            n += bool(trace(b).triggered or trace(b.apply_plates(frozenset(pl.id for pl in b.plates))).triggered)
+    return n
 
 
 def _fit_traps_to_answer(lay: _Layout, start: dict, config: GenConfig, puzzle: Puzzle, seed: int, rng: random.Random) -> Puzzle:
@@ -1366,12 +1474,16 @@ def _gate_split(lay: _Layout, start: dict, solution: dict, moved: list[str], bea
 def _tempting_walls(lay: _Layout, start: dict, solution: dict) -> Counter:
     """Walls the beam ends on in tempting layouts, with plates stood on or not: how often."""
     hits = Counter()
+    moved = {m for m in solution if start.get(m) != solution[m]}
     for layout in _tempting_layouts(lay, start, solution):
+        # part-built answers weigh most: the right mirrors in a wrong order (Brutal's order_traps)
+        weight = 3 if all(layout[m] in (start[m], solution[m]) for m in moved) and \
+            all(layout[m] == start[m] for m in layout if m not in moved) else 1
         b = lay.board(layout)
         for board in (b, b.apply_plates(frozenset(pl.id for pl in b.plates))) if b.plates else (b,):
             for (end, why) in trace(board).ends:
                 if why == "wall":
-                    hits[end] += 1
+                    hits[end] += weight
     return hits
 
 
@@ -1425,7 +1537,8 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     sources = _place_sources_and_targets(lay, rng, 0 if route else p.emitters, 0 if build or route else p.targets)
     _place_splitters(lay, rng, sources, p.splitters)
     _scatter(lay, rng, "o", p.pillars)
-    # pits and glass come later, near the solved beam, where they get in the way
+    _place_windows(lay, rng, p.glass)  # before the route, which may or may not look through them
+    # pits come later, near the solved beam, where they get in the way
 
     n_fixed = p.static_mirrors + p.reflective_walls
     n_pick = p.movable_mirrors + p.track_mirrors + p.pivot_mirrors + n_fixed
@@ -1466,7 +1579,6 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     _place_platforms(lay, solution, p.platforms, solved_cells, rng)
     taken = {q for q, _ in solution.values()}
     _scatter_near(lay, rng, "_", p.pits, solved_cells, taken)
-    _scatter_near(lay, rng, "=", p.glass, solved_cells, taken)
     if route and config.difficulty.min_near_misses:
         _plant_lures(lay, solution, taken, config.difficulty.min_near_misses, rng, most=2 if p.gates else 6)
 
@@ -1508,6 +1620,8 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         puzzle = _add_decoy_mirrors(lay, start, solution, p.decoy_mirrors, config, puzzle, seed, rng)
     if p.trap_crystals:
         puzzle = _fit_traps_to_answer(lay, start, config, puzzle, seed, rng)
+    if d.order_traps and _order_traps(puzzle) < d.order_traps:
+        raise _Reject("the right mirrors are safe in any order")
     puzzle = replace(puzzle, party_size=d.party_size, speed=d.speed)
     try:
         rounds = puzzle.rounds().rounds

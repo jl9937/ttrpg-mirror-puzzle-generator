@@ -20,7 +20,7 @@ def brutal(**pieces):
     raw = tomllib.load(open("configs/default.toml", "rb"))
     raw["pieces"].update(filters=1, platforms=1, trap_crystals=4, **pieces)
     # the page's Normal length; a Brutal room may take many attempts
-    raw["difficulty"].update(max_attempts=1500, min_actions=8, max_actions=30, min_rounds=3, max_rounds=8)
+    raw["difficulty"].update(max_attempts=1500, min_actions=8, max_actions=30, min_rounds=3, max_rounds=8, order_traps=1)
     return parse_config(raw)
 
 
@@ -64,6 +64,12 @@ def test_every_trap_is_where_a_tempting_layout_sends_the_beam(room):
             reached |= trace(b2).triggered
     traps = {c.id for c in start.crystals if c.role == "trap"}
     assert traps and traps <= reached
+
+
+def test_the_right_mirrors_in_a_wrong_order_set_off_a_trap(room):
+    """Brutal (user, 2026-12-17): finding the layout isn't enough; the order of work matters."""
+    start, final = room.board, room.final_board()
+    assert any(trace(b).triggered or trace(held(b)).triggered for b in layouts_between(start, final))
 
 
 def test_stained_glass_is_off_the_starting_beam(room):
