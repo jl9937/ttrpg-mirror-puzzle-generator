@@ -26,19 +26,25 @@ same puzzle.
 from __future__ import annotations
 
 import copy
+import itertools
 import random
 from collections import Counter, deque
 
 from dataclasses import replace
 
 from mirrorgen.beam import reflect, trace
-from mirrorgen.board import Board, Enemy, Terrain, parse_ascii
+from mirrorgen.board import Board, Enemy, Mirror, Terrain, parse_ascii
 from mirrorgen.config import FILTER_COLOURS, DifficultyConfig, GenConfig
 from mirrorgen.geometry import Diag, Dir, Pos, label_to_pos, pos_to_label
 from mirrorgen.puzzle import NotSolvable, Puzzle, make_puzzle
+from mirrorgen.near_miss import deception_score, first_idea, plant_lures, real_routes
+from mirrorgen.pushing import PushMap, rotation_steps
+from mirrorgen.safety import _apply
 from mirrorgen.solver import search_goal_configs
 from mirrorgen.templates import Room, RoomError, build_room
 
+CHECK_BOARDS = False  # tests: compare every fast board with a full parse
+EARLY_MARGIN = 1  # near misses later pieces may add after the scramble (gates: more; not checked early)
 SCRAMBLE_FLOOR = 12  # scramble at least this deep (pushes + turns) even when fewer are accepted: measured 2026-12-17, near misses halve below it
 GOAL_NODES = 1_000_000  # rooms with fixed or pivot mirrors need up to ~10x the old 100k (measured 2026-12-17)
 PICK_NODES = 20_000  # picking a solution only needs some good layouts, not all of them
@@ -159,7 +165,6 @@ class _Layout:
         self.pieces: dict = {"doors": {k: sorted(pos_to_label(p) for p in v) for k, v in sorted(room.doors.items())}}
         self.specs: dict[str, dict] = {}  # extra pieces-table entries for movable ids (track mirrors)
         self.targets: list[dict] = []  # the target crystals' pieces entries, to colour them later
-        self.filter_cells: list[Pos] = []  # the stained glass on the solved beam
         self.fixed_letters = iter(FIXED_LETTERS[len(room.fixed_mirrors):])
         for letter, m in zip(FIXED_LETTERS, room.fixed_mirrors):
             self.chars[m.pos[1]][m.pos[0]] = letter
@@ -180,8 +185,7 @@ class _Layout:
         new.targets = copy.deepcopy(self.targets, memo)
         new.fixed_letters = copy.copy(self.fixed_letters)
         new.reserved = set(self.reserved)
-        new.filter_cells = list(self.filter_cells)
-        return new
+        return new  # (the board cache isn't copied: it is rebuilt on first use)
 
     def char(self, p: Pos) -> str:
         return self.chars[p[1]][p[0]]
@@ -194,12 +198,71 @@ class _Layout:
                 if self.chars[y][x] == "." and (x, y) not in self.reserved]
 
     def board(self, mirrors: dict[str, tuple[Pos, Diag]] | None = None) -> Board:
+        """The board with `mirrors` placed (ids left out are off the board). Parses the room once
+        per change to the layout, then swaps mirrors in: parsing every layout took a third of
+        the time (measured 2026-12-17)."""
+        mirrors = mirrors or {}
+        key = ("".join("".join(r) for r in self.chars), repr(self.pieces), repr(self.specs))
+        cache = self.__dict__.setdefault("_boards", {})
+        if cache.get("key") != key:
+            cache.clear()
+            cache["key"] = key
+            cache["base"] = self._parse({})
+            cache["kinds"] = {}
+        kinds = cache["kinds"]
+        spots = [p for p, _ in mirrors.values()]
+        if any(self.char(p) not in ".+" for p in spots) or len(set(spots)) < len(spots):
+            return self._parse(mirrors)  # a mirror on a piece, or two on one square: as the parser makes it
+        if any(mid not in kinds for mid in mirrors):
+            full = self._parse(mirrors)  # learn each mirror's kind, track and turning once
+            for mid in mirrors:
+                m = full.mirrors[mid]
+                kinds[mid] = (m.kind, m.track, m.turnable)
+            return full
+        base = cache["base"]
+        made = {}
+        for mid, (p, f) in mirrors.items():
+            kind, track, turnable = kinds[mid]
+            made[mid] = Mirror(mid, p, f, kind, frozenset({p}) if kind == "pivot" else track, turnable)  # a pivot's track is its square
+        board = replace(base, mirrors={**base.mirrors, **made})
+        if CHECK_BOARDS:
+            assert board == self._parse(mirrors), f"fast board differs from a full parse: {mirrors}"
+        return board
+
+    def _parse(self, mirrors: dict[str, tuple[Pos, Diag]]) -> Board:
         chars = [row[:] for row in self.chars]
         pieces = dict(self.pieces)
         for mid, (p, facing) in sorted((mirrors or {}).items()):
             chars[p[1]][p[0]] = mid
             pieces[mid] = {"facing": facing.name, **self.specs.get(mid, {})}
         return parse_ascii("\n".join("".join(r) for r in chars), pieces)
+
+
+def _held(board: Board) -> Board:
+    """The board with every pressure plate stood on."""
+    return board.apply_plates(frozenset(pl.id for pl in board.plates))
+
+
+def _part_built(start: dict, solution: dict, *, ends: bool = True):
+    """Layouts on the way from `start` to `solution`: some of the moved mirrors where the answer
+    puts them, the rest where they start (every order of work). `ends`: include the start and
+    the solution themselves."""
+    moved = sorted(m for m in solution if start.get(m) != solution[m])
+    sizes = range(len(moved) + 1) if ends else range(1, len(moved))
+    for k in sizes:
+        for subset in itertools.combinations(moved, k):
+            yield {**start, **{m: solution[m] for m in subset}}
+
+
+def _plan(board: Board, config: GenConfig, seed: int) -> Puzzle:
+    """The planner with the generator's budgets (raises NotSolvable)."""
+    return make_puzzle(board, config.rules, name=config.name, seed=seed, max_nodes=PLAN_NODES, goal_max_nodes=GOAL_NODES,
+                       max_layouts=PLAN_LAYOUTS, max_unknown=PLAN_UNKNOWN)
+
+
+def _build_order_safe(config: GenConfig) -> bool:
+    """Easy: building the answer from the source in beam order must set off no trap."""
+    return config.difficulty.step_by_step == "works"
 
 
 def _around(p: Pos) -> set[Pos]:
@@ -270,7 +333,7 @@ def fewest_mirrors(board: Board) -> int | None:
     targets = [c for c in board.crystals if c.role == "target"]
     if len(board.emitters) != 1 or len(targets) != 1:
         return None
-    board = board.apply_plates(frozenset(pl.id for pl in board.plates))
+    board = _held(board)
     target = targets[0]
     fixed = {m.pos: m.facing for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")}
     blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
@@ -325,8 +388,6 @@ def idle_cells(board: Board, plan, kinds=None) -> list[Pos]:
     sees (at the start, after each move of `plan`), not next to a square a mirror stands on along
     the way, and (pillars) not blocking a shortcut, so that removing them would let fewer mirrors
     light the target."""
-    from mirrorgen.safety import _apply
-
     busy: set[Pos] = set()
 
     def note(b: Board) -> None:
@@ -362,8 +423,6 @@ def idle_cells(board: Board, plan, kinds=None) -> list[Pos]:
 
 
 def _blocks_a_route(board: Board, cell: Pos) -> bool:
-    from mirrorgen.near_miss import real_routes
-
     rows = [list(r) for r in board.terrain]
     rows[cell[1]][cell[0]] = Terrain.FLOOR
     return len(real_routes(replace(board, terrain=tuple(tuple(r) for r in rows)))) > len(real_routes(board))
@@ -619,8 +678,6 @@ def _scatter_near(lay: _Layout, rng: random.Random, ch: str, count: int, beam_ce
 def _plant_lures(lay: _Layout, solution: dict, taken: set[Pos], want: int, rng: random.Random, most: int = 6) -> None:
     """Pits on the last turn of other routes that would work, so they look right until the
     last mirror has nowhere to stand (near_miss.plant_lures)."""
-    from mirrorgen.near_miss import plant_lures
-
     openings = {c for o in _gaps(lay, widest=8) for c in o}
     keep = taken | openings | lay.reserved | {lay.room.entry}
     keep |= {c for c in _beside({lay.room.entry})}
@@ -747,8 +804,6 @@ def push_estimate(board: Board, solution: dict[str, tuple[Pos, Diag]]) -> int | 
     """A quick estimate of the actions to undo a scramble: for each mirror, the fewest pushes to
     bring it back on its own (ignoring the others) plus the quarter turns. None if a mirror can't
     get back at all."""
-    from mirrorgen.pushing import PushMap, rotation_steps
-
     pm = PushMap(board, allow_pull=False)
     total = 0
     for mid, (pos, facing) in solution.items():
@@ -916,13 +971,15 @@ def _freeze(lay: _Layout, placements, walls, statics, plates: int, beam_cells, r
 
 def _targets_lit(board: Board) -> bool:
     """All targets lit and no trap hit, with every pressure plate held (as in the solution)."""
-    beam = trace(board.apply_plates(frozenset(pl.id for pl in board.plates)))
+    beam = trace(_held(board))
     wanted = {c.id for c in board.crystals if c.role == "target"}
     return set(beam.lit) == wanted and not beam.triggered
 
 
 def _place_filters(lay: _Layout, solution, count: int, beam_cells, rng: random.Random, avoid: set = frozenset()) -> None:
-    """One filter on the solved beam, with the first target taking its colour; the rest are decoys."""
+    """One filter on the solved beam, with the first target taking its colour; the rest are decoys.
+    `avoid`: squares to keep clear (the starting beam, and where mirrors start: a filter under a
+    mirror would be lost)."""
     if not count:
         return
     colours = rng.sample(FILTER_COLOURS, count)
@@ -936,7 +993,6 @@ def _place_filters(lay: _Layout, solution, count: int, beam_cells, rng: random.R
         target["colour"] = colours[0]
         if _targets_lit(lay.board(solution)):
             lay.reserved |= {cell}
-            lay.filter_cells.append(cell)
             break
         lay.put(cell, ".")
         del lay.pieces[pos_to_label(cell)]
@@ -983,8 +1039,6 @@ def _check_reasoning(lay: _Layout, board: Board, start: dict, solution: dict, d)
     mirrors), and the plain step-by-step approach working or failing as `step_by_step` asks.
     "works" also means building the real route from the source, one mirror at a time in beam
     order, never sets off a trap."""
-    from mirrorgen.near_miss import deception_score, first_idea
-
     if d.min_near_misses or d.max_near_misses < 99:
         score = deception_score(board, min_depth=d.near_miss_depth)
         if score is not None and score < d.min_near_misses:
@@ -1011,11 +1065,6 @@ def _check_reasoning(lay: _Layout, board: Board, start: dict, solution: dict, d)
 
 
 # --- traps -----------------------------------------------------------------------------------
-
-
-def _near_miss_walls(lay: _Layout, layouts: list[dict[str, tuple[Pos, Diag]]]) -> Counter:
-    """Where the beam hits a wall when one mirror is turned or pushed one square."""
-    return Counter(end for end, _d, _colour in _near_miss_ends(lay, layouts))
 
 
 def _near_miss_ends(lay: _Layout, layouts: list[dict[str, tuple[Pos, Diag]]]) -> list[tuple[Pos, Dir, str]]:
@@ -1102,9 +1151,6 @@ def _place_platforms(lay: _Layout, solution, count: int, beam_cells, rng: random
 def _move_plates_into_risk(lay: _Layout, start: dict, solution: dict, rng: random.Random) -> None:
     """Move each safe platform plate to a square the beam crosses, while it is held, in some order
     of work but not at the end (review 2026-12-17: stand on it too soon and get hit)."""
-    import itertools
-
-    moved = sorted(m for m in solution if start.get(m) != solution[m])
     taken = {q for q, _ in start.values()} | {q for q, _ in solution.values()}
     for label, spec in sorted(lay.pieces.items()):
         if not (isinstance(spec, dict) and "plate" in spec and any("lower_platform" in e for e in spec["plate"])):
@@ -1113,12 +1159,12 @@ def _move_plates_into_risk(lay: _Layout, start: dict, solution: dict, rng: rando
 
         def crossed(layout):
             b = lay.board(layout)
-            return set(trace(b.apply_plates(frozenset(pl.id for pl in b.plates))).cells)
+            return set(trace(_held(b)).cells)
 
         seen = set()
-        for k in range(len(moved)):
-            for subset in itertools.combinations(moved, k):
-                seen |= crossed({**start, **{m: solution[m] for m in subset}})
+        for layout in _part_built(start, solution):
+            if layout != solution:
+                seen |= crossed(layout)
         if old in seen:
             continue
         safe_end = crossed(solution)
@@ -1127,7 +1173,6 @@ def _move_plates_into_risk(lay: _Layout, start: dict, solution: dict, rng: rando
         for q in cells[:10]:
             lay.put(old, "."); del lay.pieces[label]
             lay.put(q, "+"); lay.pieces[pos_to_label(q)] = spec
-            b = lay.board(solution)
             if _targets_lit(lay.board(solution)) and q not in crossed(solution) and not trace(lay.board(start)).triggered:
                 lay.reserved = (lay.reserved - {old}) | {q}
                 break
@@ -1142,14 +1187,9 @@ def _plates_risky(lay: _Layout, start: dict, solution: dict) -> bool:
     2026-12-17: step on the plate too soon and get hit). Checked on the finished room."""
     plates = [pos for label, spec in lay.pieces.items() if isinstance(spec, dict) and "plate" in spec
               and any("lower_platform" in e for e in spec["plate"]) for pos in [label_to_pos(label)]]
-    moved = sorted(m for m in solution if start.get(m) != solution[m])
-    import itertools
-
     seen = set()
-    for k in range(len(moved) + 1):
-        for subset in itertools.combinations(moved, k):
-            b = lay.board({**start, **{m: solution[m] for m in subset}})
-            seen |= set(trace(b.apply_plates(frozenset(pl.id for pl in b.plates))).cells)
+    for layout in _part_built(start, solution):
+        seen |= set(trace(_held(lay.board(layout))).cells)
     return all(q in seen for q in plates)
 
 
@@ -1176,8 +1216,6 @@ def _decoy_spots(lay: _Layout, start: dict, solution: dict, level, rng: random.R
     Each sits where a tempting layout sends the beam (else anywhere it looks usable), turned to send
     it on across the room, off the starting and solved beams, without giving the target a shortcut
     and without spoiling the near misses the level asks for."""
-    from mirrorgen.near_miss import deception_score
-
     min_bends = level.min_bends
     off = set(trace(lay.board(start)).cells) | set(trace(lay.board(solution)).cells) | {p for p, _ in solution.values()} | {p for p, _ in start.values()}
     seen: dict[Pos, Dir] = {}
@@ -1254,7 +1292,7 @@ def _add_decoy_mirrors(lay: _Layout, start: dict, solution: dict, count: int, co
                 for c in old_traps:
                     lay.put(c, "#")
                 try:
-                    _place_traps(lay, start, solution, len(old_traps), rng, avoid_build_order=config.difficulty.step_by_step == "works")
+                    _place_traps(lay, start, solution, len(old_traps), rng, avoid_build_order=_build_order_safe(config))
                     ok = True
                 except _Reject:
                     ok = False
@@ -1262,8 +1300,7 @@ def _add_decoy_mirrors(lay: _Layout, start: dict, solution: dict, count: int, co
                 ok = ok and not trace(board).triggered
                 if ok:
                     try:
-                        found = make_puzzle(board, config.rules, name=config.name, seed=seed, max_nodes=PLAN_NODES, goal_max_nodes=GOAL_NODES,
-                                            max_layouts=PLAN_LAYOUTS, max_unknown=PLAN_UNKNOWN)
+                        found = _plan(board, config, seed)
                         ok = found.proven_cheapest and found.cost == puzzle.cost
                     except NotSolvable:
                         ok = False
@@ -1287,15 +1324,11 @@ def _add_decoy_mirrors(lay: _Layout, start: dict, solution: dict, count: int, co
 def _order_traps(puzzle: Puzzle) -> int:
     """How many part-built answers (some of the answer's moved mirrors in place, the rest where
     they start) set off a trap, with plates stood on or not."""
-    import itertools
-
     start, final = puzzle.board, puzzle.final_board()
-    moved = [m for m in final.mirrors if final.mirrors[m] != start.mirrors[m]]
     n = 0
-    for k in range(1, len(moved)):
-        for subset in itertools.combinations(moved, k):
-            b = replace(start, mirrors={**start.mirrors, **{m: final.mirrors[m] for m in subset}})
-            n += bool(trace(b).triggered or trace(b.apply_plates(frozenset(pl.id for pl in b.plates))).triggered)
+    for mirrors in _part_built(start.mirrors, final.mirrors, ends=False):
+        b = replace(start, mirrors=mirrors)
+        n += bool(trace(b).triggered or trace(_held(b)).triggered)
     return n
 
 
@@ -1309,13 +1342,12 @@ def _fit_traps_to_answer(lay: _Layout, start: dict, config: GenConfig, puzzle: P
         return puzzle
     for c in old:
         lay.put(c, "#")
-    _place_traps(lay, start, answer, len(old), rng, avoid_build_order=config.difficulty.step_by_step == "works")
+    _place_traps(lay, start, answer, len(old), rng, avoid_build_order=_build_order_safe(config))
     board = lay.board(start)
     if trace(board).triggered:
         raise _Reject("the start sets off a trap")
     try:
-        found = make_puzzle(board, config.rules, name=config.name, seed=seed, max_nodes=PLAN_NODES, goal_max_nodes=GOAL_NODES,
-                            max_layouts=PLAN_LAYOUTS, max_unknown=PLAN_UNKNOWN)
+        found = _plan(board, config, seed)
     except NotSolvable:
         raise _Reject("the planner found no plan") from None
     if not found.proven_cheapest or found.cost != puzzle.cost:
@@ -1327,26 +1359,21 @@ def _tempting_layouts(lay: _Layout, start: dict, solution: dict):
     """Layouts a party passes through or tries: any of the moved mirrors where the answer puts
     them and the rest where they start (every order of work), and from each of those one push or
     turn of one mirror (a wrong move part way through)."""
-    import itertools
-
-    moved = sorted(m for m in solution if start.get(m) != solution[m])
-    for k in range(len(moved) + 1):
-        for subset in itertools.combinations(moved, k):
-            here = {**start, **{m: solution[m] for m in subset}}
-            yield here
-            taken = {p for p, _ in here.values()}
-            for mid in sorted(here):
-                p, facing = here[mid]
-                spec = lay.specs.get(mid, {})
-                if spec.get("kind") == "pivot" or spec.get("turnable"):
-                    yield {**here, mid: (p, facing.cw)}
-                    yield {**here, mid: (p, facing.ccw)}
-                if spec.get("kind") != "pivot":
-                    track = spec.get("track")
-                    for d in DIRS:
-                        q = _step(p, d)
-                        if lay.char(q) == "." and q not in taken and (track is None or pos_to_label(q) in track):
-                            yield {**here, mid: (q, facing)}
+    for here in _part_built(start, solution):
+        yield here
+        taken = {p for p, _ in here.values()}
+        for mid in sorted(here):
+            p, facing = here[mid]
+            spec = lay.specs.get(mid, {})
+            if spec.get("kind") == "pivot" or spec.get("turnable"):
+                yield {**here, mid: (p, facing.cw)}
+                yield {**here, mid: (p, facing.ccw)}
+            if spec.get("kind") != "pivot":
+                track = spec.get("track")
+                for d in DIRS:
+                    q = _step(p, d)
+                    if lay.char(q) == "." and q not in taken and (track is None or pos_to_label(q) in track):
+                        yield {**here, mid: (q, facing)}
 
 
 def _gaps(lay: _Layout, widest: int = 3) -> list[list[Pos]]:
@@ -1480,7 +1507,7 @@ def _tempting_walls(lay: _Layout, start: dict, solution: dict) -> Counter:
         weight = 3 if all(layout[m] in (start[m], solution[m]) for m in moved) and \
             all(layout[m] == start[m] for m in layout if m not in moved) else 1
         b = lay.board(layout)
-        for board in (b, b.apply_plates(frozenset(pl.id for pl in b.plates))) if b.plates else (b,):
+        for board in (b, _held(b)) if b.plates else (b,):
             for (end, why) in trace(board).ends:
                 if why == "wall":
                     hits[end] += weight
@@ -1586,6 +1613,13 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     for mid in sorted(tracks):
         lay.specs[mid] = {**lay.specs[mid], "kind": "track", "track": [pos_to_label(c) for c in _track(lay, start[mid][0], solution[mid][0], rng)]}
     _move_idle_pillars(lay, start, solution, rng)
+    if config.difficulty.min_near_misses > EARLY_MARGIN and not p.gates:
+        # fail fast: most rooms are rejected for too few near misses, after traps, glass and the
+        # rest are placed. Later pieces raised the count by at most EARLY_MARGIN without gates
+        # (measured 2026-12-17), so a room this far short can't pass.
+        early = deception_score(lay.board(start), min_depth=config.difficulty.near_miss_depth)
+        if early is not None and early + EARLY_MARGIN < config.difficulty.min_near_misses:
+            raise _Reject("too few near misses")
 
     beam = trace(lay.board(start))
     if beam.lit:
@@ -1593,9 +1627,9 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     if room.entry in beam.cells:
         raise _Reject("the start beam crosses the entry")
     # after the scramble: on the solved beam but not the starting one (review 2026-12-17: it must take effort)
-    _place_filters(lay, solution, p.filters, solved_cells, rng, avoid=set(beam.cells))
+    _place_filters(lay, solution, p.filters, solved_cells, rng, avoid=set(beam.cells) | {q for q, _ in start.values()})
     _place_decoys(lay, start, solution, p.decoys, rng)
-    _place_traps(lay, start, solution, p.trap_crystals, rng, avoid_build_order=config.difficulty.step_by_step == "works")
+    _place_traps(lay, start, solution, p.trap_crystals, rng, avoid_build_order=_build_order_safe(config))
     _place_gates(lay, start, solution, p.gates, rng)
     board = lay.board(start)
     beam = trace(board)
@@ -1606,7 +1640,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
 
     _check_reasoning(lay, board, start, solution, config.difficulty)  # cheap: before the planner runs
     try:
-        puzzle = make_puzzle(board, config.rules, name=config.name, seed=seed, max_nodes=PLAN_NODES, goal_max_nodes=GOAL_NODES, max_layouts=PLAN_LAYOUTS, max_unknown=PLAN_UNKNOWN)
+        puzzle = _plan(board, config, seed)
     except NotSolvable:
         raise _Reject("the planner found no plan") from None
     if not puzzle.proven_cheapest:

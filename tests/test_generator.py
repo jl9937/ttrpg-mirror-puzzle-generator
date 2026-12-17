@@ -304,6 +304,7 @@ def check_invariants(p, config: GenConfig):
     assert pillars == config.pieces.pillars
     traps = [c for c in board.crystals if c.role == "trap" and len(c.faces) == 4]
     assert len(traps) == config.pieces.trap_crystals
+    assert len(board.filters) == config.pieces.filters  # none hidden under a mirror
     # enough mirrors really steer the beam in the solution
     on_beam = [m for m in final.mirrors.values() if m.kind in ("movable", "track") and m.pos in end.cells]
     assert len(on_beam) >= d.min_mirrors_in_solution
@@ -419,3 +420,13 @@ def test_relax_after_zero_never_loosens():
     config = cfg(difficulty={"min_actions": 60, "max_actions": 60, "max_attempts": 5, "relax_after": 0})
     with pytest.raises(GenerationFailed):
         generate(config, 1, relaxed=[])
+
+
+def test_fast_boards_match_a_full_parse(monkeypatch):
+    """_Layout.board swaps mirrors into a board parsed once; with CHECK_BOARDS every board it
+    makes is compared with a full parse of the layout (it raises on any difference)."""
+    import mirrorgen.generator as g
+
+    monkeypatch.setattr(g, "CHECK_BOARDS", True)
+    config = replace(FAST, pieces=replace(FAST.pieces, trap_crystals=2, glass=1, pits=1))
+    check_invariants(generate(config, 1), config)
