@@ -557,6 +557,7 @@ def _scramble(lay: _Layout, solution: dict[str, tuple[Pos, Diag]], used: set[str
 
 
 SCRAMBLE_TRIES = 12
+SCRAMBLE_SLACK = 3
 
 
 def push_estimate(board: Board, solution: dict[str, tuple[Pos, Diag]]) -> int | None:
@@ -581,21 +582,23 @@ def push_estimate(board: Board, solution: dict[str, tuple[Pos, Diag]]) -> int | 
 def _scramble_enough(lay: _Layout, solution: dict, used: set[str], tracks: set[str], config: GenConfig,
                      rng: random.Random) -> dict:
     """Scramble until undoing it looks like at least min_actions, so that the expensive planner
-    isn't run on rooms that are bound to be too easy. Keeps the hardest scramble it finds."""
+    isn't run on rooms that are bound to be too easy; but not far beyond it, since a scramble
+    much harder than needed is slow to plan, and the planner often gives up on it. Takes the
+    first one within SCRAMBLE_SLACK of the minimum, else the closest one above it."""
     want = config.difficulty.min_actions
-    best, best_est = None, -1
+    above, above_est = None, None
     for _ in range(SCRAMBLE_TRIES):
         start = _scramble(lay, solution, used, tracks, config, rng)
         est = push_estimate(lay.board(start), solution)
-        if est is None:
+        if est is None or est < want:
             continue
-        if est > best_est:
-            best, best_est = start, est
-        if est >= want:
+        if est <= want + SCRAMBLE_SLACK:
             return start
-    if best is None or best_est < want * 3 // 4:
+        if above_est is None or est < above_est:
+            above, above_est = start, est
+    if above is None:
         raise _Reject("too easy")
-    return best
+    return above
 
 
 def _track(lay: _Layout, a: Pos, b: Pos, rng: random.Random) -> list[Pos]:
