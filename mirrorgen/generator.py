@@ -37,7 +37,7 @@ from mirrorgen.board import Board, Enemy, Mirror, Terrain, parse_ascii
 from mirrorgen.config import FILTER_COLOURS, DifficultyConfig, GenConfig
 from mirrorgen.geometry import Diag, Dir, Pos, label_to_pos, pos_to_label
 from mirrorgen.puzzle import NotSolvable, Puzzle, make_puzzle
-from mirrorgen.near_miss import backward_idea, reversed_boards, deception_score, first_idea, plant_lures, real_routes
+from mirrorgen.near_miss import backward_idea, near_misses, reversed_boards, deception_score, first_idea, plant_lures, real_routes
 from mirrorgen.pushing import PushMap, rotation_steps
 from mirrorgen.safety import _apply
 from mirrorgen.solver import search_goal_configs
@@ -166,6 +166,7 @@ class _Layout:
         self.pieces: dict = {"doors": {k: sorted(pos_to_label(p) for p in v) for k, v in sorted(room.doors.items())}}
         self.specs: dict[str, dict] = {}  # extra pieces-table entries for movable ids (track mirrors)
         self.targets: list[dict] = []  # the target crystals' pieces entries, to colour them later
+        self.false_ends: list[Pos] = []  # walls where planted false routes send the beam (designed rooms)
         self.fixed_letters = iter(FIXED_LETTERS[len(room.fixed_mirrors):])
         for letter, m in zip(FIXED_LETTERS, room.fixed_mirrors):
             self.chars[m.pos[1]][m.pos[0]] = letter
@@ -184,6 +185,7 @@ class _Layout:
         new.pieces = copy.deepcopy(self.pieces, memo)
         new.specs = copy.deepcopy(self.specs, memo)
         new.targets = copy.deepcopy(self.targets, memo)
+        new.false_ends = list(self.false_ends)
         new.fixed_letters = copy.copy(self.fixed_letters)
         new.reserved = set(self.reserved)
         return new  # (the board cache isn't copied: it is rebuilt on first use)
@@ -740,15 +742,38 @@ def _plant_lures(lay: _Layout, solution: dict, taken: set[Pos], want: int, rng: 
     keep = taken | openings | lay.reserved | {lay.room.entry}
     keep |= {c for c in _beside({lay.room.entry})}
     board = lay.board(solution)
-    planted = [c for c in plant_lures(board, keep, want, rng, most, min_depth) if lay.char(c) == "."]
+    routes: list = []
+    planted = [c for c in plant_lures(board, keep, want, rng, most, min_depth, routes_out=routes) if lay.char(c) == "."]
     for c in planted:
         lay.put(c, "_")
+    if backward:  # designed rooms: a party testing a false route gets zapped (see _tempting_walls)
+        lay.false_ends += [e for e in (_false_route_end(lay, t) for t in routes) if e is not None]
     if backward:
         for rev in reversed_boards(lay.board(solution)):
             for c in plant_lures(rev, keep, want, rng, max(0, most - len(planted)), min_depth):
                 if lay.char(c) == ".":
                     lay.put(c, "_")
                     planted.append(c)
+
+
+def _false_route_end(lay, turns: list[Pos]) -> Pos | None:
+    """The wall a false route's beam runs into when its last mirror is missing: from the last turn
+    on, the way the beam came in. None if the route has one turn, or the beam stops on no wall."""
+    if len(turns) < 2:
+        return None
+    (ax, ay), (bx, by) = turns[-2], turns[-1]
+    d = next((d for d in DIRS if (d.dx, d.dy) == ((bx > ax) - (bx < ax), (by > ay) - (by < ay))), None)
+    if d is None:
+        return None
+    q = turns[-1]
+    for _ in range(200):
+        q = _step(q, d)
+        ch = lay.char(q)
+        if ch == "#":
+            return q
+        if ch not in ".@_=+$":
+            return None
+    return None
 
 
 def _move_idle_pillars(lay: _Layout, start: dict, solution: dict, rng: random.Random) -> None:
@@ -1067,18 +1092,31 @@ def _place_filters(lay: _Layout, solution, count: int, beam_cells, rng: random.R
         if tpos is not None:
             candidates = [c for c in candidates if max(abs(c[0] - tpos[0]), abs(c[1] - tpos[1])) > 3]
     target = lay.targets[0]
-    for cell in candidates[:30]:
+    best = None  # designed rooms: (wrong-colour near misses, cell), the most first
+    for cell in candidates[:12 if split_from is not None else 30]:
         lay.put(cell, "$")
         lay.pieces[pos_to_label(cell)] = {"filter": colours[0]}
         target["colour"] = colours[0]
         if _targets_lit(lay.board(solution)):
-            lay.reserved |= {cell}
-            break
+            if split_from is None:
+                lay.reserved |= {cell}
+                break
+            # review 2026-12-17 (room 50344): glass on the last straight into the target decides
+            # nothing. Keep the square where the most tempting routes reach the target the wrong colour.
+            wrong = sum(1 for m in near_misses(lay.board(split_from)) if m.kind == "wrong colour")
+            if wrong and (best is None or wrong > best[0]):
+                best = (wrong, cell)
         lay.put(cell, ".")
         del lay.pieces[pos_to_label(cell)]
         del target["colour"]
     else:
-        raise _Reject("no place for the colour filter")
+        if best is None:
+            raise _Reject("no place for the colour filter" if split_from is None else "the stained glass decides nothing")
+        cell = best[1]
+        lay.put(cell, "$")
+        lay.pieces[pos_to_label(cell)] = {"filter": colours[0]}
+        target["colour"] = colours[0]
+        lay.reserved |= {cell}
     for colour in colours[1:]:
         cells = [c for c in lay.free_floor() if c not in beam_cells and c not in avoid]
         if not cells:
@@ -1349,6 +1387,14 @@ def _decoy_spots(lay: _Layout, start: dict, solution: dict, level, rng: random.R
             good = not trace(board).lit and _targets_lit(lay.board(solution)) and (fewest_mirrors(board) or 99) >= max(min_bends, fewest_before)
             score = (deception_score(board, min_depth=level.near_miss_depth) or 0) if good else -1
             take(q, letter)
+            if good and level.design:
+                # review 2026-12-17 (room 50344): a decoy that sends the beam straight into a wall
+                # beside it fools nobody. It must send it on a long open run (5+ squares).
+                run, r = 0, _step(q, out)
+                while lay.char(r) in ".@_=+$" and run < 30:
+                    run, r = run + 1, _step(r, out)
+                good = run >= 5
+                score = score + run // 4 if good else -1
             if good and score >= level.min_near_misses:
                 scored.append((-score, len(scored), q, facing))
                 break
@@ -1603,6 +1649,8 @@ def _tempting_walls(lay: _Layout, start: dict, solution: dict) -> Counter:
             for (end, why) in trace(board).ends:
                 if why == "wall":
                     hits[end] += weight
+    for end in lay.false_ends:  # where a planted false route's beam goes when the party tests it
+        hits[end] += 2
     return hits
 
 

@@ -273,7 +273,8 @@ def real_routes(board: Board) -> dict:
     return out
 
 
-def plant_lures(board: Board, keep: set, want: int, rng, most: int = 6, min_depth: int = 1) -> list[Pos]:
+def plant_lures(board: Board, keep: set, want: int, rng, most: int = 6, min_depth: int = 1,
+                routes_out: list | None = None) -> list[Pos]:
     """Pits that turn other working routes into near misses: each goes on the last turn of
     another first bend's cheapest route (never on a square in `keep`, the real solution's
     mirror squares), so that route looks right until its last mirror has nowhere to stand.
@@ -290,6 +291,8 @@ def plant_lures(board: Board, keep: set, want: int, rng, most: int = 6, min_dept
         if not routes:
             break
         pit = routes[0][1][-1]
+        if routes_out is not None:
+            routes_out.append(routes[0][1])  # the spoiled route's turns, first to last
         rows = [list(r) for r in board.terrain]
         rows[pit[1]][pit[0]] = Terrain.PIT
         board = replace(board, terrain=tuple(tuple(r) for r in rows))

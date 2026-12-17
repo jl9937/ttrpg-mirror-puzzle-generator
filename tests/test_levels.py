@@ -22,6 +22,12 @@ def test_hard_uses_the_designed_rooms():
     assert not LEVELS["Easy"].get("design") and not LEVELS["Medium"].get("design")
 
 
+def test_hard_has_spare_mirrors_to_choose_from():
+    # review of room 50344 (2026-12-17): "you have to use most of the mirrors", so it's easy
+    for s in range(1, 21):
+        assert level_settings("Hard", "Normal", 4, s)["pieces"]["movable_mirrors"] >= 5
+
+
 def test_hard_and_short_is_not_offered():
     # user, 2026-12-17: "I'm fine for hard and short to be disabled. it's a tough combo"
     from mirrorgen.levels import BLOCKED

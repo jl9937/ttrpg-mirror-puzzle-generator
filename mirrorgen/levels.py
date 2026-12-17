@@ -60,7 +60,7 @@ def level_settings(level: str, length: str, party_size: int, seed: int) -> dict:
     template = rng.choice(GAP_SHAPES) if "gate" in features else rng.choice(SHAPES)
     pieces = {
         "emitters": 1, "targets": 1,
-        "movable_mirrors": 4, "track_mirrors": 1 if "track" in features else 0, "turnable_mirrors": 0,
+        "movable_mirrors": rng.randint(5, 6) if level == "Hard" else 4,  # Hard: spares to choose between "track_mirrors": 1 if "track" in features else 0, "turnable_mirrors": 0,
         "pivot_mirrors": 1 if level != "Easy" or rng.random() < 0.5 else 0,
         "static_mirrors": 1 if level == "Hard" else 0,  # a fixed mirror the answer uses ...
         "decoy_mirrors": 1 if level == "Hard" else 0,  # ... and one it doesn't

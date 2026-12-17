@@ -98,3 +98,20 @@ def test_presets_have_push_only_or_turn_only_mirrors():
     for path in glob.glob("configs/*.toml"):
         p = parse_config(tomllib.load(open(path, "rb"))).pieces
         assert p.turnable_mirrors == 0, path
+
+
+def test_a_false_route_ends_where_its_beam_runs_on_past_the_missing_mirror():
+    # designed rooms (2026-12-17): a false route's last mirror can't stand (a pit), so a party
+    # testing it sends the beam straight on, past the pit, into the wall: a place for a trap
+    from mirrorgen.generator import _false_route_end
+    from mirrorgen.geometry import label_to_pos as c
+
+    rows = ["#######", "#.....#", "#..._.#", "#.....#", "#######"]
+
+    class Lay:
+        def char(self, p):
+            return rows[p[1]][p[0]]
+
+    # the route turns at B3 and then E3 (the pit): the beam goes east from E3 into G3
+    assert _false_route_end(Lay(), [c("B2"), c("B3"), c("E3")]) == c("G3")
+    assert _false_route_end(Lay(), [c("E3")]) is None  # a one-turn route has no way in to follow

@@ -221,3 +221,12 @@ def test_working_back_follows_a_pivot_next_to_the_target():
     dirs = {r.emitters[0].dir for r in reversed_boards(b)}
     assert Dir.N in dirs  # the pivot at E6 sends the reversed beam up column E
     assert backward_idea(b) == "real"  # E4 turned west reaches the source
+
+
+def test_plant_lures_reports_the_routes_it_spoiled():
+    rows = ["##########", "#@.......#", ">........#", "#........#", "#.....AB.#", "#........#", "#####*####"]
+    b = parse_ascii("\n".join(rows), {"A": {"facing": "NE"}, "B": {"facing": "NE"},
+                                      "F7": {"crystals": [{"role": "target", "faces": "S"}]}})
+    routes: list = []
+    pits = plant_lures(b, {c("F3")}, want=3, rng=__import__("random").Random(1), routes_out=routes)
+    assert [t[-1] for t in routes] == pits  # each pit sits on the last turn of its route
