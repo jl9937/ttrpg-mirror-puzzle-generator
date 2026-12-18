@@ -9,6 +9,8 @@ The model is `Hall of Mirrors.pdf` in this folder: a statue fires an acid beam,
 players push heavy one-sided mirror pillars, the beam must hit a crystal from the
 correct side, and green crystals on the walls explode if the beam hits them.
 
+**Status (2026-12-18): on hold.** Everything in the README works and is published. Open ends, if work restarts: Hard rooms take 1–5 minutes and about 1 Generate in 6 finds no room (see 8a″ for what was tried); spare *track* mirrors need the near-miss count to understand tracks; the pre-generated library for Hard was considered and declined.
+
 Section 2 (the rules) is the source of truth. Build test-first (TDD), milestone
 by milestone, in the order of section 8.
 

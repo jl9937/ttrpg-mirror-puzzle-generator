@@ -83,7 +83,9 @@ window where the beam passes.
 
 ## Status
 
-Work in progress. Built so far:
+On hold since December 2026. Everything below works. Hard rooms are slow to generate (usually 1–5 minutes in the browser, and about 1 Generate in 6 finds no room; press it again). Ideas tried for speeding them up, and why they were dropped, are in [PLAN.md](PLAN.md).
+
+Built:
 
 - [x] Grid, coordinates and an ASCII map format
 - [x] Beam tracing for every element above (mirrors, splitters, filters, crystals, plates, two emitters)

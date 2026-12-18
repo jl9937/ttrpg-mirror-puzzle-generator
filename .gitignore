@@ -19,3 +19,6 @@ Hall of Mirrors.pdf
 
 # Built web page (build_site.py)
 _site/
+
+# Claude Code's local settings
+.claude/
