@@ -1766,6 +1766,14 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         _plant_lures(lay, solution, taken, config.difficulty.min_near_misses, rng, most=2 if p.gates else 6,
                      backward=config.difficulty.design,
                      min_depth=config.difficulty.near_miss_depth if config.difficulty.design else 1)
+        d = config.difficulty
+        margin = EARLY_MARGIN_GATES if p.gates else EARLY_MARGIN
+        if d.design and d.min_near_misses > margin:
+            # before the scramble (2026-12-18): the count with the answer built and mirrors free to
+            # stand anywhere matched the count after the scramble in nearly every traced room
+            planted = deception_score(lay.board(solution), pushing=False, min_depth=d.near_miss_depth)
+            if planted is not None and planted + margin < d.min_near_misses:
+                raise _Reject("too few near misses")
 
     start = _scramble_enough(lay, solution, used, tracks, config, rng, turnable, pivots)
     for mid in sorted(tracks):
