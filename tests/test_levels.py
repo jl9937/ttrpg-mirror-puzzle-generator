@@ -91,3 +91,8 @@ def test_every_level_generates(level):
     for seed in (1, 2):
         puzzle, raw = generate_level(level, "Normal", 4, seed)
         check_invariants(puzzle, parse_config(raw))
+
+
+def test_hard_keeps_no_answer_mirror_in_place():
+    # review of room 196: an answer mirror already standing where it's needed made it easier
+    assert level_settings("Hard", "Normal", 4, 1)["difficulty"]["keep_in_place"] == 0

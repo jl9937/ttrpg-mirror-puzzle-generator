@@ -601,7 +601,12 @@ def _route_solution(lay: _Layout, rng: random.Random, n_pick: int, need: int, di
         spare = [c for c in trial.free_floor() if c not in beam.cells and c not in {p for p, _ in placements.values()}]
         if len(spare) < n_pick - k:
             raise _Reject("room too crowded")
-        for mid, cell in zip(MIRROR_LETTERS[k:n_pick], rng.sample(spare, n_pick - k)):
+        # review of room 196 (2026-12-18): a mirror the answer doesn't use, alone in a far corner,
+        # is plainly useless. Stand them within 2 squares of the solved beam when there is room.
+        cells = set(beam.cells)
+        near = [c for c in spare if any((c[0] + dx, c[1] + dy) in cells for dx in range(-2, 3) for dy in range(-2, 3))]
+        pool = near if len(near) >= n_pick - k else spare
+        for mid, cell in zip(MIRROR_LETTERS[k:n_pick], rng.sample(pool, n_pick - k)):
             placements[mid] = (cell, rng.choice(list(Diag)))
         return trial, placements
     raise _Reject("no winding route without a shortcut")
@@ -1082,7 +1087,13 @@ def _place_filters(lay: _Layout, solution, count: int, beam_cells, rng: random.R
 
         def splits(c):
             return sum(1 for b in tried if c not in b and any(at.get(q, len(order)) < at[c] for q in b))
-        candidates.sort(key=lambda c: -splits(c) if c in at else 0)
+        # review of room 196 (2026-12-18): glass in a one-square passage the answer runs through
+        # can't be stepped around; prefer those squares, then the most splits
+        def passage(c):
+            x, y = c
+            sides = [((x - 1, y), (x + 1, y)), ((x, y - 1), (x, y + 1))]
+            return any(lay.char(a) in "#o" and lay.char(b) in "#o" for a, b in sides)
+        candidates.sort(key=lambda c: (not passage(c), -splits(c) if c in at else 0))
         # review 2026-12-17 (room 50240): glass beside the target points straight at the answer
         tpos = next((c.pos for c in lay.board(solution).crystals if c.role == "target"), None)
         if tpos is not None:
