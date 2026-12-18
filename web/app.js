@@ -554,7 +554,8 @@ function run(message) {
     const s = Math.round((Date.now() - started) / 1000);
     setStatus((progress
       ? `Attempt ${progress.attempt} of ${progress.total} · rejected most often: ${progress.top} · ${s} s`
-      : `Generating and solving… ${s} s`) + (race ? ` · ${race.left} searching at once` : ""));
+      : `Generating and solving… ${s} s`) + (race ? ` · ${race.left} searching at once` : "")
+      + (message?.level === "Hard" ? " · Hard rooms usually take 1–5 minutes" : ""));
   };
   tick();
   timer = setInterval(tick, 500);

@@ -114,8 +114,10 @@ def generate_level(level: str, length: str, party_size: int, seed: int, progress
     reasons = {}
     for draw in range(DRAWS):
         raw = level_settings(level, length, party_size, seed * 100 + draw)
+        # count attempts across draws, so the page's "attempt x of y" doesn't start again each draw
+        step = (lambda i, n, top, d=draw: progress(d * n + i, DRAWS * n, top)) if progress else None
         try:
-            return generate(parse_config(raw), raw["seed"], progress), raw
+            return generate(parse_config(raw), raw["seed"], step), raw
         except GenerationFailed as e:
             for why, n in e.reasons.items():
                 reasons[why] = reasons.get(why, 0) + n
