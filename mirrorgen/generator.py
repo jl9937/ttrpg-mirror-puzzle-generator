@@ -1031,7 +1031,13 @@ def _assign_roles(lay: _Layout, placements, used: set[str], config: GenConfig, r
     if len(rest) < max(p.track_mirrors, config.difficulty.min_mirrors_in_solution - p.pivot_mirrors):
         return None
     tracks = rng.sample(rest, p.track_mirrors)
-    return walls, statics, tracks, pivots
+    # spares: mirrors off the solved beam, which the answer leaves where (and as) they start
+    unused = sorted(set(placements) - set(used))
+    if len(unused) < p.spare_track_mirrors + p.spare_pivot_mirrors:
+        return None
+    spare_tracks = rng.sample(unused, p.spare_track_mirrors)
+    spare_pivots = rng.sample([m for m in unused if m not in spare_tracks], p.spare_pivot_mirrors)
+    return walls, statics, tracks + spare_tracks, pivots + spare_pivots, set(spare_tracks + spare_pivots)
 
 
 def _freeze(lay: _Layout, placements, walls, statics, plates: int, beam_cells, rng: random.Random) -> None:
@@ -1708,11 +1714,20 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     # pits come later, near the solved beam, where they get in the way
 
     n_fixed = p.static_mirrors + p.reflective_walls
-    n_pick = p.movable_mirrors + p.track_mirrors + p.pivot_mirrors + n_fixed
+    n_spare = p.spare_track_mirrors + p.spare_pivot_mirrors
+    n_pick = p.movable_mirrors + p.track_mirrors + p.pivot_mirrors + n_fixed + n_spare
     need = max(config.difficulty.min_mirrors_in_solution + n_fixed, n_fixed + p.track_mirrors)
     if route:
-        lay, built = _route_solution(lay, rng, n_pick, need, config.difficulty, n_fixed)
+        lay, built = _route_solution(lay, rng, n_pick - n_spare, need, config.difficulty, n_fixed)
         beam = trace(lay.board(built))
+        if n_spare:
+            # spares stand near the solved beam (looking useful), never on it
+            taken = {q for q, _ in built.values()}
+            near = sorted(c for c in lay.free_floor() if c not in beam.cells and c not in taken and _around(c) & set(beam.cells))
+            if len(near) < n_spare:
+                raise _Reject("room too crowded")
+            for mid, cell in zip(MIRROR_LETTERS[len(built):], rng.sample(near, n_spare)):
+                built[mid] = (cell, rng.choice(list(Diag)))
         candidates = [(built, {m for m, (q, _) in built.items() if q in beam.cells})]
     elif build:
         built = _construct_solution(lay, rng, n_pick, need, p.targets, config.rules, config.difficulty.min_spread)
@@ -1730,7 +1745,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
             break
     else:
         raise _Reject("no solution fits the fixed and track mirrors")
-    walls, statics, tracks, pivots = roles
+    walls, statics, tracks, pivots, spares = roles
     solved_cells = set(trace(lay.board(placements)).cells)
     _freeze(lay, placements, walls, statics, p.plates, solved_cells, rng)
     # the remaining mirrors, relabelled A, B, C...
@@ -1739,6 +1754,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     used = {rename[m] for m in used if m in rename}
     tracks = {rename[m] for m in tracks}
     pivots = {rename[m] for m in pivots}
+    spares = {rename[m] for m in spares}
     # which pushed mirrors can also turn (PLAN section 2: by default they can't)
     turnable = set(rng.sample(sorted(set(solution) - pivots), p.turnable_mirrors))
     for mid in solution:
@@ -1754,6 +1770,8 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     start = _scramble_enough(lay, solution, used, tracks, config, rng, turnable, pivots)
     for mid in sorted(tracks):
         lay.specs[mid] = {**lay.specs[mid], "kind": "track", "track": [pos_to_label(c) for c in _track(lay, start[mid][0], solution[mid][0], rng)]}
+    for mid in spares:  # the answer leaves a spare as it starts (its track runs to where it was placed)
+        solution[mid] = start[mid]
     _move_idle_pillars(lay, start, solution, rng)
     margin = EARLY_MARGIN_GATES if p.gates else EARLY_MARGIN
     if config.difficulty.min_near_misses > margin:
@@ -1829,7 +1847,9 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     fixed_ids = {m.id for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")} - {m.id for m in board.mirrors.values() if m.pos in {f.pos for f in room.fixed_mirrors}}
     if any(final.mirrors[m].pos not in end.cells for m in fixed_ids):
         raise _Reject("the cheapest solution skips a fixed mirror")
-    if any(final.mirrors[m].pos == board.mirrors[m].pos for m in tracks):
+    if any((final.mirrors[m].pos, final.mirrors[m].facing) != (board.mirrors[m].pos, board.mirrors[m].facing) for m in spares):
+        raise _Reject("the cheapest solution uses a spare mirror")
+    if any(final.mirrors[m].pos == board.mirrors[m].pos for m in tracks - spares):
         raise _Reject("the cheapest solution leaves a track mirror where it is")
     if any(pl.pos in end.cells for pl in board.plates if any(e.kind == "rotate_mirror" for e in pl.effects)):
         raise _Reject("the solved beam crosses a pressure plate")

@@ -24,6 +24,7 @@ from mirrorgen.board import Board, Terrain
 from mirrorgen.geometry import Dir, Pos
 from mirrorgen.pushing import PushMap
 
+PER_IDEA = 3  # pits plant_lures may spend closing off one false idea
 KINDS = ("can't push", "one short", "wrong colour", "wrong side", "no stand", "misses")
 MISS_DISTANCE = 2
 
@@ -49,6 +50,31 @@ def _setup(board: Board):
 
 
 _CTX: list = [None, None]
+_MEMO: dict = {}  # board contents -> results already worked out for it (searches, near misses)
+
+
+def _memo(board: Board) -> dict:
+    """Results for this board's contents. The same room is searched many times while it is built
+    (planting lures, counting near misses, the first idea), each time on a fresh Board object."""
+    key = (board.terrain, tuple(sorted((m.pos, m.facing, m.kind) for m in board.mirrors.values())),
+           board.crystals, board.emitters, tuple(sorted(board.filters.items())), board.raised_platforms)
+    memo = _MEMO.get(key)
+    if memo is None:
+        if len(_MEMO) > 32:
+            _MEMO.clear()
+        memo = _MEMO[key] = {}
+    return memo
+
+
+def _cells(board: Board, kinds) -> frozenset:
+    return frozenset((x, y) for y in range(board.height) for x in range(board.width) if board.terrain[y][x] in kinds)
+
+
+def _cached_search(board: Board, memo: dict, target, start: Pos, d0: Dir, name: str, stands: frozenset, colour):
+    key = ("search", start, d0, name, colour)
+    if key not in memo:
+        memo[key] = _search(board, target, start, d0, stands, colour)
+    return memo[key]
 
 
 def _context(board: Board):
@@ -80,7 +106,7 @@ def _colour_at(board: Board, p: Pos) -> str:
     return board.filters.get(p, colour)
 
 
-def _search(board: Board, target, start: Pos, d0: Dir, stands: set, colour: str | None = None):
+def _search(board: Board, target, start: Pos, d0: Dir, stands, colour: str | None = None):
     """0-1 search from a mirror at `start` sending the beam `d0` (cost 1), in `colour`. Returns
     the cheapest cost to light the target, to reach a lit side in the wrong colour, to reach it on
     a wrong side, and to end the beam near it."""
@@ -128,7 +154,7 @@ def _search(board: Board, target, start: Pos, d0: Dir, stands: set, colour: str 
                 moves.append((cost, out))
         else:
             moves.append((cost, d))
-            if p not in no_turn and stands(p):
+            if p not in no_turn and p in stands:
                 moves += [(cost + 1, d.cw), (cost + 1, d.ccw)]
         ncol = filters.get(p, col) if want else None
         for c, nd in moves:
@@ -144,22 +170,19 @@ def near_misses(board: Board, pushing: bool = True) -> list[NearMiss]:
     if got is None:
         return []
     board, target, n = got
+    memo = _memo(board)
+    if ("near misses", pushing) in memo:
+        return list(memo[("near misses", pushing)])
     floor_kinds = {Terrain.FLOOR, Terrain.PLATE}
-    loose_kinds = floor_kinds | {Terrain.PIT, Terrain.GLASS}
+    floor = _cells(board, floor_kinds)
+    loose = _cells(board, floor_kinds | {Terrain.PIT, Terrain.GLASS})
     if pushing:
         pm = PushMap(board, allow_pull=False)
         reach = {q for m in board.mirrors.values() if m.kind not in ("static", "reflective_wall") for q in pm.distances(m)}
+        pushable = frozenset(floor & reach)
     else:  # placements only: anywhere a mirror can stand
-        reach = {(x, y) for y in range(board.height) for x in range(board.width)}
-
-    def floor(q):
-        return board.terrain_at(q) in floor_kinds
-
-    def loose(q):
-        return board.terrain_at(q) in loose_kinds
-
-    def pushable(q):
-        return q in reach and floor(q)
+        reach = floor | loose
+        pushable = floor
 
     fixed = {m.pos for m in board.mirrors.values() if m.kind in ("static", "reflective_wall", "pivot")}  # the first ray stops at them
     found = []
@@ -173,9 +196,10 @@ def near_misses(board: Board, pushing: bool = True) -> list[NearMiss]:
         for turn in (e.dir.cw, e.dir.ccw):
             kind = None
             if t in floor_kinds:
-                best = _search(board, target, p, turn, floor, colour)
+                best = _cached_search(board, memo, target, p, turn, "floor", floor, colour)
                 if best["lit"] is not None and best["lit"] <= n:
-                    pushed = _search(board, target, p, turn, pushable, colour) if p in reach else {"lit": None}
+                    pushed = _cached_search(board, memo, target, p, turn, f"pushable {pushing}", pushable, colour) \
+                        if p in reach else {"lit": None}
                     if pushed["lit"] is not None and pushed["lit"] <= n:
                         continue  # a real solution starts this way
                     found.append(NearMiss(p, turn, "can't push", max(1, best["lit"] - 1)))
@@ -187,7 +211,7 @@ def near_misses(board: Board, pushing: bool = True) -> list[NearMiss]:
                 elif best["wrong side"] is not None and best["wrong side"] <= n:
                     kind, depth = "wrong side", best["wrong side"]
             if kind is None:
-                lb = _search(board, target, p, turn, loose, colour)
+                lb = _cached_search(board, memo, target, p, turn, "loose", loose, colour)
                 if lb["lit"] is not None and lb["lit"] <= n:
                     kind, depth = "no stand", max(1, lb["lit"] - 1)
                 elif t in floor_kinds and best["misses"] is not None and best["misses"] <= n:
@@ -195,6 +219,7 @@ def near_misses(board: Board, pushing: bool = True) -> list[NearMiss]:
             if kind:
                 found.append(NearMiss(p, turn, kind, depth))
         p = (p[0] + e.dir.dx, p[1] + e.dir.dy)
+    memo[("near misses", pushing)] = tuple(found)
     return found
 
 
@@ -261,13 +286,12 @@ def real_routes(board: Board) -> dict:
     if got is None:
         return {}
     board, target, n = got
-
-    def floor(q):
-        return board.terrain_at(q) in (Terrain.FLOOR, Terrain.PLATE)
+    memo = _memo(board)
+    floor = _cells(board, {Terrain.FLOOR, Terrain.PLATE})
 
     out = {}
     for p, turn in _first_bends(board):
-        best = _search(board, target, p, turn, floor, _colour_at(board, p))
+        best = _cached_search(board, memo, target, p, turn, "floor", floor, _colour_at(board, p))
         if best["lit"] is not None and best["lit"] <= n:
             out[(p, turn)] = best["turns"]
     return out
@@ -275,7 +299,7 @@ def real_routes(board: Board) -> dict:
 
 def plant_lures(board: Board, keep: set, want: int, rng, most: int = 6, min_depth: int = 1,
                 routes_out: list | None = None) -> list[Pos]:
-    """Pits that turn other working routes into near misses: each goes on the last turn of
+    """Pits that turn other working routes into near misses: each goes on the latest turn of
     another first bend's cheapest route (never on a square in `keep`, the real solution's
     mirror squares), so that route looks right until its last mirror has nowhere to stand.
     Stops when the room has `want` near misses, or after `most` pits. Only routes long enough to
@@ -284,19 +308,51 @@ def plant_lures(board: Board, keep: set, want: int, rng, most: int = 6, min_dept
 
     pits: list[Pos] = []
     keep_first = {q for q in keep}
+
+    def spoil_at(t):
+        """The latest turn of route `t` (after its first) that the answer doesn't use, or None. (The last turn is usually the answer's own last mirror, in front of
+        the target: every route that lights the target makes it. 2026-12-17: no pits were planted.)"""
+        # (any turn after the first: near_misses measures a "no stand" route's depth by its length)
+        for i in range(len(t) - 1, 0, -1):
+            if t[i] not in keep:
+                return i
+        return None
+
+    def with_pit(b, q):
+        rows = [list(r) for r in b.terrain]
+        rows[q[1]][q[0]] = Terrain.PIT
+        return replace(b, terrain=tuple(tuple(r) for r in rows))
+
+    # One idea at a time (2026-12-17): in an open room one pit only closes one path, and the beam
+    # finds another way from the same first bend. Keep closing that bend's cheapest route, up to
+    # PER_IDEA pits, until no route from it works; if it still works, take the pits back.
+    tried: set = set()
     while len(pits) < most and deception_score(board, pushing=False, min_depth=min_depth) < want:
-        routes = [(fb, t) for fb, t in real_routes(board).items()
-                  if fb[0] not in keep_first and t[-1] not in keep and len(t) - 1 >= min_depth]
+        routes = [(fb, t, spoil_at(t)) for fb, t in real_routes(board).items() if fb[0] not in keep_first and fb not in tried]
+        routes = [r for r in routes if r[2] is not None]
         rng.shuffle(routes)
+        routes.sort(key=lambda r: -r[2])  # latest first: the route holds up longest
         if not routes:
             break
-        pit = routes[0][1][-1]
+        fb = routes[0][0]
+        tried.add(fb)
+        trial, placed, spoiled = board, [], []
+        for _ in range(min(PER_IDEA, most - len(pits))):
+            t = real_routes(trial).get(fb)
+            if t is None:
+                break
+            i = spoil_at(t)
+            if i is None:
+                break
+            trial = with_pit(trial, t[i])
+            placed.append(t[i])
+            spoiled.append(t[:i + 1])
+        if fb in real_routes(trial) or not placed:
+            continue  # this idea can't be closed off cheaply
+        board = trial
+        pits += placed
         if routes_out is not None:
-            routes_out.append(routes[0][1])  # the spoiled route's turns, first to last
-        rows = [list(r) for r in board.terrain]
-        rows[pit[1]][pit[0]] = Terrain.PIT
-        board = replace(board, terrain=tuple(tuple(r) for r in rows))
-        pits.append(pit)
+            routes_out += spoiled  # each spoiled route's turns, first to the pit
     return pits
 
 

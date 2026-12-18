@@ -42,6 +42,8 @@ class PieceConfig:
     static_mirrors: int = 0
     turnable_mirrors: int = 0  # of the movable and track mirrors, how many the party can also turn (push-and-turn: off by default)
     pivot_mirrors: int = 0  # turned where they stand, never pushed
+    spare_track_mirrors: int = 0  # track mirrors the answer leaves where they start (Hard: options to rule out)
+    spare_pivot_mirrors: int = 0  # pivot mirrors the answer leaves as they start
     decoy_mirrors: int = 0  # fixed mirrors the answer doesn't use, where a wrong idea sends the beam
     mirror_types: tuple = ()  # named types (the web page's editor); they set the counts above
     reflective_walls: int = 0
@@ -213,7 +215,10 @@ def validate(c: GenConfig) -> None:
         raise ConfigError("[pieces] a second target needs a second beam: set emitters = 2 or splitters >= 1")
     if p.splitters > 2:
         raise ConfigError("[pieces] splitters must be 0–2")
-    mirrors = p.movable_mirrors + p.track_mirrors + p.pivot_mirrors + p.static_mirrors + p.reflective_walls
+    mirrors = p.movable_mirrors + p.track_mirrors + p.pivot_mirrors + p.static_mirrors + p.reflective_walls \
+        + p.spare_track_mirrors + p.spare_pivot_mirrors
+    if not 0 <= p.spare_track_mirrors + p.spare_pivot_mirrors <= 2:
+        raise ConfigError("[pieces] spare track and pivot mirrors: 0–2 in all")
     if p.movable_mirrors + p.track_mirrors < 1:
         raise ConfigError("[pieces] there must be at least one movable or track mirror")
     if p.turnable_mirrors > p.movable_mirrors + p.track_mirrors:

@@ -60,10 +60,14 @@ def level_settings(level: str, length: str, party_size: int, seed: int) -> dict:
     template = rng.choice(GAP_SHAPES) if "gate" in features else rng.choice(SHAPES)
     pieces = {
         "emitters": 1, "targets": 1,
-        "movable_mirrors": rng.randint(5, 6) if level == "Hard" else 4,  # Hard: spares to choose between "track_mirrors": 1 if "track" in features else 0, "turnable_mirrors": 0,
+        "movable_mirrors": 4, "track_mirrors": 1 if "track" in features else 0, "turnable_mirrors": 0,
         "pivot_mirrors": 1 if level != "Easy" or rng.random() < 0.5 else 0,
         "static_mirrors": 1 if level == "Hard" else 0,  # a fixed mirror the answer uses ...
         "decoy_mirrors": 1 if level == "Hard" else 0,  # ... and one it doesn't
+        # Hard: a mirror the answer leaves alone, turning in place: one more option to rule out
+        # (review of room 50344 and the user, 2026-12-17). A spare on a track was tried too: the
+        # near-miss count treats a track mirror as free to stand anywhere, so it found few rooms.
+        "spare_track_mirrors": 0, "spare_pivot_mirrors": 1 if level == "Hard" else 0,
         "reflective_walls": 0, "splitters": 0, "plates": 0,
         "filters": 1 if "colour" in features else 0,
         "decoys": 1 if "colour" in features and level != "Easy" else 0,
@@ -83,7 +87,7 @@ def level_settings(level: str, length: str, party_size: int, seed: int) -> dict:
             "template": template,
             "width": rng.randint(21, 25),
             "height": rng.randint(13, 15),
-            "interior_walls": rng.randint(1, 4),
+            "interior_walls": rng.randint(4, 6) if level == "Hard" and "gate" not in features else rng.randint(1, 4),  # Hard: walls make wrong routes easier to close off (gates need the gaps)
             "exit_door": rng.choice(["either", "locked", "open"]),
         },
         "pieces": pieces,

@@ -22,10 +22,13 @@ def test_hard_uses_the_designed_rooms():
     assert not LEVELS["Easy"].get("design") and not LEVELS["Medium"].get("design")
 
 
-def test_hard_has_spare_mirrors_to_choose_from():
-    # review of room 50344 (2026-12-17): "you have to use most of the mirrors", so it's easy
+def test_hard_has_a_spare_pivot_mirror():
+    # review of room 50344 (2026-12-17): "you have to use most of the mirrors", so it's easy.
+    # The user: spares shouldn't be free movers but on tracks, or turn only: options to rule out.
+    # (a spare on a track made Hard rooms too rare: see levels.py)
     for s in range(1, 21):
-        assert level_settings("Hard", "Normal", 4, s)["pieces"]["movable_mirrors"] >= 5
+        p = level_settings("Hard", "Normal", 4, s)["pieces"]
+        assert p["movable_mirrors"] == 4 and p["spare_pivot_mirrors"] == 1 and p["spare_track_mirrors"] == 0
 
 
 def test_hard_and_short_is_not_offered():
