@@ -28,7 +28,7 @@ In scope:
 - Output: ASCII maps, black-and-white SVG maps, a JSON puzzle file, GM notes in Markdown.
 
 Out of scope:
-- Simulating combat or enemy AI. The GM runs enemies; the generator only places them.
+- Simulating combat or enemy AI. The GM runs any enemies; the generator doesn't place them (dropped 2026-12-18).
 - Colour or graphical maps like the PDF. Black-and-white line drawings are enough.
 
 ---
@@ -141,7 +141,7 @@ Open questions. Implement the default and keep it configurable:
 
 | # | Question | Default |
 |---|---|---|
-| Q1 | Do the octagon's angled **corner** walls reflect? (In the PDF, the beam turns at the angled ends of the **middle** wall.) | Corner diagonals absorb. Middle-wall ends are `reflective_wall`. Flag: `diagonal_walls_reflect` |
+| Q1 | Do the octagon's angled **corner** walls reflect? (In the PDF, the beam turns at the angled ends of the **middle** wall.) | Corner diagonals absorb. Middle-wall ends are fixed mirrors (`reflective_wall` until 2026-12-18). Flag: `diagonal_walls_reflect` |
 | Q2 | Can a mirror be pushed onto a pressure plate to hold it down? | **Yes** (ruled by the user, 2026-12-16: "legit and a clever way of solving the puzzle") |
 | Q3 | Can a mirror be pushed into a pit (and lost)? | **Yes** (ruled by the user, 2026-12-16) |
 | Q4 | Colour filters: replace the colour, or only let a matching colour through? | Replace |
@@ -185,13 +185,12 @@ class Diag(Enum): NE, NW, SE, SW       # .components -> frozenset[Dir], .cw, .cc
 @dataclass(frozen=True) class Emitter:  id, pos, dir, colour="green"
 @dataclass(frozen=True) class Mirror:   id, pos, facing: Diag, kind="movable", track: frozenset[Pos] | None = None
 @dataclass(frozen=True) class Splitter: id, pos, orient: Literal["/", "\\"]
-@dataclass(frozen=True) class Crystal:  id, pos, role: Literal["target", "trap"], faces: frozenset[Dir], colour=None, opens=None
+@dataclass(frozen=True) class Crystal:  id, pos, role: Literal["target", "trap", "decoy"], faces: frozenset[Dir], colour=None, opens=None
 @dataclass(frozen=True) class Plate:    id, pos, effects: tuple[Effect, ...]
-@dataclass(frozen=True) class Enemy:    id, pos, kind=""
 
 @dataclass(frozen=True) class Board:
     width, height, terrain, emitters, mirrors: Mapping[str, Mirror], splitters,
-    crystals, filters: Mapping[Pos, str], plates, doors, entry: Pos, enemies
+    crystals, filters: Mapping[Pos, str], plates, doors, entry: Pos
     def with_mirror(self, id, *, pos=None, facing=None) -> "Board"
     def apply_plates(self, held: frozenset[str]) -> "Board"
     def can_hold_mirror(self, pos) -> bool
@@ -245,7 +244,7 @@ entry, a track that doesn't include the mirror's start cell, or a missing `@`.
 ### 5.1 Golden fixture: the PDF's Hall of Mirrors (approximate)
 23×15 grid. A beholder statue at V8 fires west. The angel's target crystal is at I8,
 with a trap on its back. Mirror pillars A–D. The middle wall's angled ends J4 and
-J12 are reflective. There are trap crystals in the four cut corners.
+J12 are fixed mirrors. There are trap crystals in the four cut corners.
 
 ```
 #############%%########
@@ -317,7 +316,7 @@ removed from the board, with static pieces kept.
 Rejection sampling: cheap, simple and easy to test.
 1. Build a room from a template (`rectangle`, `octagon`, `partition`, `l_shape`, `cross`, `notched`, `two_rooms`; a list picks one per puzzle) with doors and a party entry. Doors sit as near the middle of their side as the shape allows. A shape is retried until its floor is one connected area covering at least half the room. Then add `interior_walls` straight wall segments (spurs from the outer wall, or free-standing). Each segment keeps a one-square gap from every other wall except where a spur meets the outer wall, so no part of the room is ever sealed off.
 2. Place the emitter(s) on walls, firing inward. Place target(s) with a required face, on a wall or on a statue mid-room.
-3. Scatter obstacles by count: pillars, pits, glass, reflective walls, static mirrors, splitters, filters, plates. Use a seeded `random.Random(seed)` and nothing else random.
+3. Scatter obstacles by count: pillars, pits, glass, static mirrors, splitters, filters, plates. Use a seeded `random.Random(seed)` and nothing else random.
 4. Run `find_goal_configs` with all movable mirrors available. Reject if there is no solution, or if the best solution uses fewer than `min_mirrors_in_solution`.
 5. Pick a solution. Prefer more beam turns, then more varied segments.
 6. **Scramble**: keep `keep_in_place` mirrors (like the PDF, where 2 of 4 stay put). Move the others 2–6 squares away and/or rotate them. Reject if the starting layout wins, hits a trap or lights a target.
@@ -331,7 +330,7 @@ Rejection sampling: cheap, simple and easy to test.
 7h. **Speed** (audit 2026-12-17): `_Layout.board` parses the room once per change and swaps mirrors in (falls back to a full parse when a mirror stands on a piece or two share a square; `CHECK_BOARDS` compares every board with a full parse, used by a test). Right after the scramble, a room `EARLY_MARGIN` (1) or more near misses short of `min_near_misses` is rejected before traps, glass and the rest are placed; later pieces raised the count by at most 1 without gates (measured), so rooms with gates skip this. Together about 2× faster at Brutal. Filters are kept off squares where mirrors start (one under a mirror was lost).
 7i. **Routes steered away from shortcuts** (2026-12-17): most random routes ended where 1–2 mirrors could light the target. Per beam source, `_mirror_costs` finds how many mirrors reach each square (beam paths reverse, so from a statue too). The walk's last turn only goes where the route ends on a wall needing `min_bends`+; if none, it turns again (up to the room's mirrors). Every turn but the last looks one run ahead for a free square. Features went from about 1 room per 800 attempts to 4 of 4 seeds in 3–25 s.
 7d. **Default mirrors are push-only or turn-only**: `turnable_mirrors` defaults to 0; presets use a `pivot` mirror for turning. Turn-only mirrors count toward the mirrors the party must move. The generator scrambles at least 12 actions deep (`SCRAMBLE_FLOOR`) even when `min_actions` is lower, because shallower scrambles leave too few near misses.
-8. **Feature extras**: colour filters (put one on the solution path, give the target that colour, add a decoy target of another colour), plates (a static mirror on the path that needs a plate rotation, with the plate off the final beam), enemies (on floor cells within 2 squares of the beam in the starting, middle or final state).
+8. **Feature extras**: colour filters (put one on the solution path, give the target that colour, add a decoy target of another colour), plates (a static mirror on the path that needs a plate rotation, with the plate off the final beam). (Enemies were placed here until 2026-12-18.)
 8a. **Reasoning checks** (difficulty levels, agreed with the user 2026-12-17). Difficulty is how much working out the room takes, not how many pushes. A near miss's *depth* is how many mirrors go in before it visibly fails. `min_near_misses`/`max_near_misses` count near-miss ideas of depth `near_miss_depth` or more. `step_by_step`: the party works from the light source, trying at each square along the first ray whether a mirror there starts a route. `works` = the first promising square along the beam starts a real route, and building the real route from the source one mirror at a time (in beam order) never sets off a trap. `fails` = the first promising square is a near miss. Levels: Easy = works, no near misses of depth 2+; Medium = 2–3 of depth 2+; Hard = 3+ and fails; Brutal = 5+ and fails. How long the encounter takes (combat rounds, pushes) is a separate setting.
 8a′. **Three levels** (user, 2026-12-17: "drop easy, and move everything down 1 difficulty label"). Easy = the old Medium, Medium = the old Hard, Hard = the old Brutal (7g). The page's main **Generate** draws random settings for the chosen difficulty, length and party size (`mirrorgen/levels.py`, `level_settings`): any room shape (a gap shape with a gate), 21–25 × 13–15, 1/2/3 features from stained glass, platform, gate, window, pits and track mirror, 2/3/4 trap crystals give or take one, at Hard a fixed mirror and a decoy fixed mirror. A draw gets 200 attempts and is never loosened; when it fails a new draw replaces it, up to 8. The settings come back complete (defaults spelt out) so the custom form remakes the same room.
 8a″. **Designed deception** (prototype for Hard, `difficulty.design`; user, 2026-12-17: "find a smarter generation approach rather than brute forcing with more requirements"). Each piece is placed for a job, and the reasoning is checked from both ends:
@@ -371,12 +370,12 @@ For each puzzle, `out/<name>-<seed>/` holds:
 - `puzzle.json`: the full Board plus the solution plan. Loading it back gives an identical board (round-trip test).
 - `initial.txt`, `solution.txt`: ASCII maps with the beam drawn as `-` and `|`, and `+` where it turns.
 - `initial.svg`, `solution.svg`: black-and-white, grid with A/1 labels.
-  - Walls and stone pillars: solid black squares (ruled by the user, 2026-12-16; pillars have no key entry). Pits: cross-hatching. Glass: double line. Enemies are not drawn; the GM notes list them.
-  - Movable mirror: triangle outline with a **thick** mirror face. Static mirror: filled triangle. Reflective wall: thick line on the wall. Track cells: dotted outline.
-  - Emitter: eye with an arrow. Target: ★ with a tick on its accepting side. Trap: ◇. Plate: small square. Enemies: E1, E2…
+  - Walls and stone pillars: solid black squares (ruled by the user, 2026-12-16; pillars have no key entry). Pits: cross-hatching. Glass: double line.
+  - Movable mirror: triangle outline with a **thick** mirror face. Static mirror: filled triangle. Track cells: dotted outline.
+  - Emitter: eye with an arrow. Target: ★ with a tick on its accepting side. Trap: ◇. Plate: small square.
   - Beam: thick line. Colours use dash patterns plus a legend, because the drawing is black and white.
   - The solution map also shows each moved mirror's starting cell as a dashed ghost, with an arrow to its new cell.
-- `gm_notes.md`: the read-aloud text (template), the rules (damage, trap blast, pushes at half speed), the move list in labels (*"Mirror C: push E from C7 (1), then N from E8 ×4; rotate twice to face SE"*), the safe order, warnings about dangerous orders, squares the beam covers at the start, estimated combat rounds for the party, and enemy start squares.
+- `gm_notes.md`: the read-aloud text (template), the rules (damage, trap blast, pushes at half speed), the move list in labels (*"Mirror C: push E from C7 (1), then N from E8 ×4; rotate twice to face SE"*), the safe order, warnings about dangerous orders, squares the beam covers at the start, and estimated combat rounds for the party.
 
 Config (`configs/default.toml`):
 ```toml
@@ -401,7 +400,6 @@ targets = 1
 movable_mirrors = 4
 track_mirrors = 0
 static_mirrors = 0
-reflective_walls = 0
 splitters = 0
 filters = 0
 plates = 0
@@ -409,7 +407,6 @@ pillars = 6
 pits = 0
 glass = 0
 trap_crystals = 4
-enemies = 0
 
 [rules]
 allow_pull = false
@@ -445,7 +442,7 @@ Each milestone: write its tests → watch them fail → implement → all green 
 - Labels: `A1 ↔ (0,0)`, `W15 ↔ (22,14)`, `Z1 ↔ (25,0)`, `AA1 ↔ (26,0)`. Lowercase input is accepted. `A0`, `1A` and `""` raise errors.
 - Round trip: `to_ascii(parse_ascii(m, p)) == m` for every fixture.
 - Errors name the cell: unknown char, ragged rows, missing facing, duplicate mirror letter, `*` without crystals, track not containing the start cell, crystals in one cell with overlapping faces, missing or duplicate `@`.
-- The Hall fixture parses: 4 movable mirrors, 2 reflective walls, 5 crystals, emitter at V8 facing W.
+- The Hall fixture parses: 4 movable mirrors, 2 fixed mirrors (the middle wall's ends), 5 crystals, emitter at V8 facing W.
 
 ### M2: Beam tracing
 - **Reflection table**: all 16 facing × travel cases from section 2.3, parametrized.
@@ -522,11 +519,11 @@ Each milestone: write its tests → watch them fail → implement → all green 
   - the requested number of each piece is present;
   - every mirror is reachable or pushable as the plan says.
 - After `max_attempts` with impossible settings → `GenerationFailed` with rejection counts.
-- Templates: octagon corners are cut by `corner_cut`; partition has a solid middle wall with reflective ends when `diagonal_walls_reflect` is set.
+- Templates: octagon corners are cut by `corner_cut`; partition has a solid middle wall with fixed mirrors at its ends when `diagonal_walls_reflect` is set.
 
 ### M8: Features, one at a time (each has solver + generator + render tests)
 0. Interior walls (added after reviewing the first samples: rooms looked too open, which also made puzzles easy). Tests: the requested number of straight segments, each within `wall_length`; every floor square reachable from the entry; segments never touch each other, the doors, the entry or the cut corners; spurs touch the outer wall at one end only; same seed, same walls.
-1. Static mirrors and reflective walls.
+1. Static mirrors (and reflective walls, dropped 2026-12-18).
 2. Track mirrors.
 3. Pits and glass walls.
 4. Colour filters with coloured targets and doors (decoy target of another colour; red door opens only for a red beam).
@@ -535,7 +532,7 @@ Each milestone: write its tests → watch them fail → implement → all green 
 7. Two emitters with `beam_crossing="forbidden"`.
 8. Enemies placed near the beam's path at the start, middle and end, listed in GM notes.
 
-How the generator places them (as built): static mirrors and reflective walls are mirrors the chosen solution uses, frozen in place (a reflective wall must have a wall behind it). A pressure plate starts its static mirror turned away; holding the plate turns it back. A filter goes on the solved beam and the first target takes its colour; further filters are decoys off the beam. A track mirror is scrambled along one line, which becomes its track. With two targets, the generator builds the solution directly (mirrors placed one at a time on the live beam) and puts the targets where the beams end, because random layouts almost never light two targets. The first splitter sits in the source's opening run. The cheapest plan must really use every fixed mirror, track mirror, plate and splitter, or the attempt is rejected. The generator also rejects a start beam that crosses the party's entry square.
+How the generator places them (as built): static mirrors are mirrors the chosen solution uses, frozen in place. A pressure plate starts its static mirror turned away; holding the plate turns it back. A filter goes on the solved beam and the first target takes its colour; further filters are decoys off the beam. A track mirror is scrambled along one line, which becomes its track. With two targets, the generator builds the solution directly (mirrors placed one at a time on the live beam) and puts the targets where the beams end, because random layouts almost never light two targets. The first splitter sits in the source's opening run. The cheapest plan must really use every fixed mirror, track mirror, plate and splitter, or the attempt is rejected. The generator also rejects a start beam that crosses the party's entry square.
 
 Added 2026-12-16: a coloured target makes the exit a coloured door (the notes and the map say which colour opens it). A decoy crystal (`decoys`, needs `filters`) sits in a wall where a near miss sends a beam of another colour than the target needs. A platform (`platforms`) sits raised on the solved beam, with a plate off the beam that lowers it. A gate (`gates`) closes a 1–3 square gap in a wall so that the party cannot reach a mirror the solution moves, with a plate on the party's side that opens it. Every plate must be needed: held by a PC in the cheapest plan, or by a mirror the plan pushes onto it. Every map has a key to the symbols on it, and colours are two letters (Gr green, Go gold, Re red, Bl blue).
 

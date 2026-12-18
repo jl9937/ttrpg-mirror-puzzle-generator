@@ -195,7 +195,17 @@ Pieces are placed to make the party think (from a review of a Hard room,
   wrong routes go; and two part-built orders set off traps.
 - At Hard, near misses hold up for 3 mirrors before they fail, the decoy fixed
   mirror goes where the most wrong routes lean on it, and building the right
-  answer in a wrong order sets off a trap (`order_traps`). You can change them; the level's checks still decide how hard the
+  answer in a wrong order sets off a trap (`order_traps`).
+- At Hard, every mirror in the answer starts out of place, and one extra pivot
+  mirror stands beside the solved beam that the answer leaves alone: one more
+  option to rule out. Wrong routes are closed off one idea at a time with pits,
+  so each fails late.
+- Mirrors the answer doesn't use stand near the solved beam, where they look
+  useful, rather than off in a corner.
+- At Hard, stained glass goes in a one-square passage the answer runs through
+  when there is one, so the beam can't be steered around it.
+- Hard rooms are slow: usually 1–5 minutes in the browser, which races up to 8
+  searches at once. You can change them; the level's checks still decide how hard the
 room is to work out. The
 presets are Hard and Long, except `mixed` and `doors`, which ask for fewer near
 misses so they generate in reasonable time.
