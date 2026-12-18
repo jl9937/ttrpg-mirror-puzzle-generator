@@ -28,24 +28,6 @@ def solved(p):
 
 
 @pytest.mark.parametrize("seed", [1, 2])
-def test_enemies_wait_near_the_beam_but_not_in_it(seed):
-    config = feat(pieces={"enemies": 3})
-    p = generate(config, seed)
-    check_invariants(p, config)
-    b = p.board
-    assert [e.id for e in b.enemies] == ["E1", "E2", "E3"]
-    assert len({e.pos for e in b.enemies}) == 3
-    report = p.safety()
-    beam_cells = set(report.start.cells).union(*(set(s.beam.cells) for s in report.steps))
-    mirror_cells = {m.pos for m in b.mirrors.values()} | {m.pos for m in p.final_board().mirrors.values()}
-    for e in b.enemies:
-        assert b.is_walkable(e.pos) and e.pos != b.entry and e.pos not in mirror_cells
-        assert e.pos not in set(report.start.cells)  # nobody starts in the beam
-        assert any(max(abs(e.pos[0] - x), abs(e.pos[1] - y)) <= 2 for x, y in beam_cells)
-    assert "Enemy E1" in gm_notes(p)
-
-
-@pytest.mark.parametrize("seed", [1, 2])
 def test_static_mirrors_steer_the_solution_and_never_move(seed):
     config = feat(pieces={"movable_mirrors": 3, "static_mirrors": 1})
     p = generate(config, seed)
@@ -55,20 +37,6 @@ def test_static_mirrors_steer_the_solution_and_never_move(seed):
     _, end = solved(p)
     assert all(m.pos in end.cells for m in statics)
     assert not {a.mirror_id for a in p.plan} & {m.id for m in statics}
-
-
-def test_reflective_walls_stand_against_a_wall_and_steer_the_solution():
-    config = feat(pieces={"movable_mirrors": 3, "reflective_walls": 1})
-    p = generate(config, 1)
-    check_invariants(p, config)
-    b = p.board
-    walls = [m for m in b.mirrors.values() if m.kind == "reflective_wall"]
-    assert len(walls) == 1
-    _, end = solved(p)
-    for m in walls:
-        assert m.pos in end.cells
-        backs = [d.reverse.step(m.pos) for d in m.facing.components]
-        assert any(b.terrain_at(q) is Terrain.WALL for q in backs)
 
 
 @pytest.mark.parametrize("seed", [1, 2])
@@ -150,14 +118,12 @@ def test_two_emitters_whose_beams_must_not_cross():
 
 
 ALL_FEATURES = [
-    {"pieces": {"enemies": 3}},
     {"pieces": {"movable_mirrors": 3, "static_mirrors": 1, "plates": 1}},
-    {"pieces": {"movable_mirrors": 3, "reflective_walls": 1}},
     {"pieces": {"movable_mirrors": 3, "track_mirrors": 1}},
     {"pieces": {"filters": 2}},
     {"pieces": {"splitters": 1, "targets": 2}},
     {"pieces": {"emitters": 2, "targets": 2}, "rules": {"beam_crossing": "forbidden"}},
-    {"pieces": {"movable_mirrors": 4, "track_mirrors": 1, "static_mirrors": 1, "filters": 1, "enemies": 2}, "room": {"template": "partition"}},
+    {"pieces": {"movable_mirrors": 4, "track_mirrors": 1, "static_mirrors": 1, "filters": 1}, "room": {"template": "partition"}},
 ]
 
 
@@ -178,7 +144,6 @@ def test_every_feature_over_more_seeds(sections):
         ({"plates": 1}, "plates"),
         ({"filters": 4}, "filters"),
         ({"movable_mirrors": 6, "static_mirrors": 3}, "8 mirrors"),
-        ({"enemies": 13}, "enemies"),
     ],
 )
 def test_bad_feature_settings(pieces, words):

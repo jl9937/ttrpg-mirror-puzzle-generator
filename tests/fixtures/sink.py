@@ -16,11 +16,11 @@ SINK_PIECES = {
     "A": {"facing": "NE"},
     "E": {"facing": "SW", "kind": "track", "track": ["D3", "E3", "F3"]},
     "a": {"facing": "SE"},
-    "s": {"facing": "NW", "kind": "reflective_wall"},
+    "s": {"facing": "NW", "kind": "static"},
     "C6": {"crystals": [{"role": "target", "faces": "EN", "colour": "red", "opens": "north"}]},
     "G3": {"filter": "red"},
     "G4": {"platform": "raised"},
     "E4": {"plate": [{"rotate_mirror": "a"}, {"open_door": "north"}]},
-    "enemies": [{"pos": "C2", "kind": "ghoul"}],
+    "enemies": [{"pos": "C2", "kind": "ghoul"}],  # dropped 2026-12-18: old files still load
     "doors": {"north": ["J3"]},
 }

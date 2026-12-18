@@ -76,7 +76,6 @@ def test_open_door_still_absorbs():
         ("@>=..#", None),  # glass
         ("@>+..#", None),  # plate
         ("@>&..#", None),  # lowered platform
-        ("@>..#", {"enemies": [{"pos": "C1", "kind": "ghoul"}]}),  # enemy
     ],
 )
 def test_beam_passes_through(text, pieces):
@@ -316,16 +315,11 @@ def test_too_many_players_on_plates_is_not_solved():
     assert not is_solved(board, Rules(), held)
 
 
-# ---- reflective walls and the Hall ---------------------------------------------------------
+# ---- the Hall ------------------------------------------------------------------------------
 
 
 def hall(pieces=HALL_PIECES):
     return parse_ascii(HALL_MAP, pieces)
-
-
-def test_reflective_wall_behaves_like_a_static_mirror():
-    static = {**HALL_PIECES, "a": {"facing": "SE", "kind": "static"}, "b": {"facing": "NE", "kind": "static"}}
-    assert trace(hall()).cells == trace(hall(static)).cells
 
 
 def expected_hall_path():

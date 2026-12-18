@@ -1,4 +1,4 @@
-# Every kind of mirror: a track mirror, a static mirror turned by a pressure plate, a colour filter, and enemies.
+# Every kind of mirror: a track mirror, a static mirror turned by a pressure plate, and a colour filter.
 name = "features"
 seed = 42
 count = 5
@@ -22,7 +22,6 @@ track_mirrors = 1
 static_mirrors = 1
 turnable_mirrors = 0        # push-and-turn mirrors: off by default (review 2026-12-17: push only or turn only)
 pivot_mirrors = 0           # turned where they stand, never pushed (none here: the plate mirror already turns)
-reflective_walls = 0
 splitters = 0
 filters = 2
 plates = 1
@@ -33,7 +32,6 @@ pillars = 6
 pits = 0
 glass = 0
 trap_crystals = 4
-enemies = 3
 
 [rules]
 allow_pull = false

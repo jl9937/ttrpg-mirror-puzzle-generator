@@ -45,7 +45,7 @@ def _setup(board: Board):
     if len(board.emitters) != 1 or len(targets) != 1:
         return None
     board = board.apply_plates(frozenset(pl.id for pl in board.plates))
-    n = sum(1 for m in board.mirrors.values() if m.kind not in ("static", "reflective_wall", "pivot"))
+    n = sum(1 for m in board.mirrors.values() if m.kind not in ("static", "pivot"))
     return board, targets[0], n
 
 
@@ -84,7 +84,7 @@ def _context(board: Board):
     if _CTX[0] is board:
         return _CTX[1]
     blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
-    fixed = {m.pos: m.facing for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")}
+    fixed = {m.pos: m.facing for m in board.mirrors.values() if m.kind == "static"}
     stop = set(board.crystals_at) | set(board.emitter_at) | set(board.raised_platforms)
     for y in range(-1, board.height + 1):
         for x in range(-1, board.width + 1):
@@ -178,13 +178,13 @@ def near_misses(board: Board, pushing: bool = True) -> list[NearMiss]:
     loose = _cells(board, floor_kinds | {Terrain.PIT, Terrain.GLASS})
     if pushing:
         pm = PushMap(board, allow_pull=False)
-        reach = {q for m in board.mirrors.values() if m.kind not in ("static", "reflective_wall") for q in pm.distances(m)}
+        reach = {q for m in board.mirrors.values() if m.kind != "static" for q in pm.distances(m)}
         pushable = frozenset(floor & reach)
     else:  # placements only: anywhere a mirror can stand
         reach = floor | loose
         pushable = floor
 
-    fixed = {m.pos for m in board.mirrors.values() if m.kind in ("static", "reflective_wall", "pivot")}  # the first ray stops at them
+    fixed = {m.pos for m in board.mirrors.values() if m.kind in ("static", "pivot")}  # the first ray stops at them
     found = []
     e = board.emitters[0]
     p = (e.pos[0] + e.dir.dx, e.pos[1] + e.dir.dy)
@@ -269,7 +269,7 @@ def ideas(misses: list[NearMiss]) -> list[list[NearMiss]]:
 def _first_bends(board: Board):
     e = board.emitters[0]
     blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
-    fixed = {m.pos for m in board.mirrors.values() if m.kind in ("static", "reflective_wall", "pivot")}  # the first ray stops at them
+    fixed = {m.pos for m in board.mirrors.values() if m.kind in ("static", "pivot")}  # the first ray stops at them
     p = (e.pos[0] + e.dir.dx, e.pos[1] + e.dir.dy)
     while board.in_bounds(p) and board.terrain_at(p) not in blocked and p not in fixed \
             and p not in board.crystals_at and p not in board.raised_platforms:
@@ -376,7 +376,7 @@ def reversed_boards(board: Board) -> list[Board]:
     # Mirrors that can't be pushed decide where the beam goes next: follow them, as a party would
     # (review 2026-12-17: a pivot beside the target gave the route away, and the check stopped at
     # it). A fixed mirror sends the beam one way; a pivot either way. Each way out is one room.
-    fixed = {m.pos: m for m in board.mirrors.values() if m.kind in ("static", "reflective_wall", "pivot")}
+    fixed = {m.pos: m for m in board.mirrors.values() if m.kind in ("static", "pivot")}
     out = []
     starts = [(target.pos, d.reverse, frozenset()) for d in sorted(target.faces, key=lambda d: d.name)]
     while starts:

@@ -40,7 +40,7 @@ def layouts_between(start, final):
 
 def single_moves(board):
     for mid, m in board.mirrors.items():
-        if m.kind in ("static", "reflective_wall"):
+        if m.kind == "static":
             continue
         options = []
         if m.turnable:

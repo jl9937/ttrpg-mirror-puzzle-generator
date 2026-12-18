@@ -68,7 +68,7 @@ def level_settings(level: str, length: str, party_size: int, seed: int) -> dict:
         # (review of room 50344 and the user, 2026-12-17). A spare on a track was tried too: the
         # near-miss count treats a track mirror as free to stand anywhere, so it found few rooms.
         "spare_track_mirrors": 0, "spare_pivot_mirrors": 1 if level == "Hard" else 0,
-        "reflective_walls": 0, "splitters": 0, "plates": 0,
+        "splitters": 0, "plates": 0,
         "filters": 1 if "colour" in features else 0,
         "decoys": 1 if "colour" in features and level != "Easy" else 0,
         "platforms": 1 if "platform" in features else 0,
@@ -77,7 +77,6 @@ def level_settings(level: str, length: str, party_size: int, seed: int) -> dict:
         "glass": 1 if "windows" in features else 0,
         "pillars": rng.randint(3, 8),
         "trap_crystals": max(2, TRAPS[level] + rng.choice([-1, 0, 0, 1])),
-        "enemies": rng.randint(0, 3),
     }
     plates = pieces["plates"] + pieces["platforms"] + pieces["gates"]
     return _complete({

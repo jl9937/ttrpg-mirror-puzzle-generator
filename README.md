@@ -19,7 +19,7 @@ They push the pillars (and turn the few that turn) to bend the beam around obsta
 crystal. Mistakes are dangerous:
 
 - Creatures that pass through the beam take damage.
-- Trap crystals on the walls explode if the beam hits them.
+- Trap crystals on the walls do something bad if the beam hits them; the GM chooses what.
 - The target only works when the beam hits it from the right side.
 
 The beam never switches off, so each push changes its path while the party
@@ -68,12 +68,11 @@ window where the beam passes.
 | Pivot mirror (↻ with a pin) | Can't be pushed, but turns where it stands |
 | Static mirror | Can't be moved. Some can be turned by a pressure plate |
 | Mirror on a track | Can only be pushed along a set of squares |
-| Reflective wall | A section of wall that acts as a mirror |
 | Beam splitter | Half-silvered glass: the beam goes straight on *and* reflects |
 | Colour filter | Stained glass that recolours the beam. The target then needs that colour, which makes the exit a coloured door |
 | Target crystal | Lit only when the beam hits it from its accepting side |
-| Decoy crystal | Lights up when a beam of its colour hits it, and does nothing |
-| Trap crystal | Explodes when hit |
+| Decoy crystal | Lights up when a beam of its colour hits it. The GM chooses what it does: something bad, or a side goal |
+| Trap crystal | Something bad happens when it is hit; the GM chooses what |
 | Pillar | Blocks the beam and people. Drawn as a black square, like a wall |
 | Pit | The beam passes over it. People can't cross it. A mirror pushed in falls and is lost for good |
 | Glass window | 2–4 squares of a wall. The beam passes through; people and mirrors can't. The answer may or may not use it |
@@ -81,7 +80,6 @@ window where the beam passes.
 | Platform | Raised, it blocks the beam and people. A pressure plate lowers it |
 | Gate | A door inside the room, shut until its pressure plate is held. It always blocks the beam |
 | Second emitter | Two beams, optionally forbidden to cross |
-| Enemies | Placed near the beam's path for the GM to run. Listed in the GM notes, not drawn on the maps |
 
 ## Status
 
@@ -95,7 +93,7 @@ Work in progress. Built so far:
 - [x] SVG and ASCII maps, JSON, GM notes, and an HTML page to review a batch
 - [x] The random generator, its room shapes (rectangle, octagon, Hall-style partition, L-shape, cross, notched walls, two rooms joined by gaps) and config files
 - [x] Interior wall segments, and an exit door that is either locked until the target crystal is lit or open from the start
-- [x] Every element as a generator option: static and track mirrors, reflective walls, splitters, colour filters, pressure plates, two beam sources, enemies
+- [x] Every element as a generator option: static and track mirrors, splitters, colour filters, pressure plates, two beam sources
 - [x] Coloured exit doors and decoy crystals, platforms and gates with their pressure plates; mirrors can hold plates down and fall into pits
 - [x] A key on every map, and a web page that generates puzzles in the browser and saves them as a PDF
 

@@ -46,7 +46,6 @@ class PieceConfig:
     spare_pivot_mirrors: int = 0  # pivot mirrors the answer leaves as they start
     decoy_mirrors: int = 0  # fixed mirrors the answer doesn't use, where a wrong idea sends the beam
     mirror_types: tuple = ()  # named types (the web page's editor); they set the counts above
-    reflective_walls: int = 0
     splitters: int = 0
     filters: int = 0
     plates: int = 0  # each turns a static mirror into place
@@ -57,7 +56,6 @@ class PieceConfig:
     pits: int = 0
     glass: int = 0
     trap_crystals: int = 4
-    enemies: int = 0
 
 
 @dataclass(frozen=True)
@@ -94,7 +92,11 @@ class GenConfig:
     difficulty: DifficultyConfig = field(default_factory=DifficultyConfig)
 
 
+RETIRED = {"reflective_walls", "enemies"}  # dropped 2026-12-18; old saved settings still load
+
+
 def _build(cls, raw: dict[str, Any], section: str):
+    raw = {k: v for k, v in raw.items() if k not in RETIRED}
     known = {f.name: f for f in fields(cls)}
     unknown = sorted(set(raw) - set(known))
     if unknown:
@@ -215,7 +217,7 @@ def validate(c: GenConfig) -> None:
         raise ConfigError("[pieces] a second target needs a second beam: set emitters = 2 or splitters >= 1")
     if p.splitters > 2:
         raise ConfigError("[pieces] splitters must be 0–2")
-    mirrors = p.movable_mirrors + p.track_mirrors + p.pivot_mirrors + p.static_mirrors + p.reflective_walls \
+    mirrors = p.movable_mirrors + p.track_mirrors + p.pivot_mirrors + p.static_mirrors \
         + p.spare_track_mirrors + p.spare_pivot_mirrors
     if not 0 <= p.spare_track_mirrors + p.spare_pivot_mirrors <= 2:
         raise ConfigError("[pieces] spare track and pivot mirrors: 0–2 in all")
@@ -224,7 +226,7 @@ def validate(c: GenConfig) -> None:
     if p.turnable_mirrors > p.movable_mirrors + p.track_mirrors:
         raise ConfigError(f"[pieces] turnable_mirrors ({p.turnable_mirrors}) can't be more than the movable and track mirrors ({p.movable_mirrors + p.track_mirrors})")
     if mirrors > MAX_MIRRORS:
-        raise ConfigError(f"[pieces] at most {MAX_MIRRORS} mirrors in all (movable, track, static and reflective walls), not {mirrors}")
+        raise ConfigError(f"[pieces] at most {MAX_MIRRORS} mirrors in all (movable, track, pivot and fixed), not {mirrors}")
     if p.plates > p.static_mirrors:
         raise ConfigError("[pieces] each pressure plate turns a static mirror: plates must be <= static_mirrors")
     all_plates = p.plates + p.platforms + p.gates
@@ -241,8 +243,6 @@ def validate(c: GenConfig) -> None:
         raise ConfigError("[pieces] decoys are crystals of another colour than the target: set filters >= 1")
     if p.filters > len(FILTER_COLOURS):
         raise ConfigError(f"[pieces] filters must be 0–{len(FILTER_COLOURS)} (one per colour: {', '.join(FILTER_COLOURS)})")
-    if p.enemies > 12:
-        raise ConfigError("[pieces] enemies must be 0–12")
     interior = (r.width - 2) * (r.height - 2) - 4 * r.corner_cut * (r.corner_cut + 1) // 2 - r.interior_walls * wl[1]
     needed = p.pillars + p.pits + p.glass + mirrors + p.splitters + p.filters + p.plates + 2 * (p.platforms + p.gates)
     if needed * 2 > interior:

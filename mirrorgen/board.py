@@ -32,7 +32,7 @@ _CHAR_BY_EMITTER = {d: c for c, d in _EMITTER_CHARS.items()}
 # 'o' (pillar) and 'v' (emitter) are taken, so they cannot be mirror letters.
 _RESERVED_LETTERS = {"o", "v"}
 
-MIRROR_KINDS = ("movable", "track", "pivot", "static", "reflective_wall")
+MIRROR_KINDS = ("movable", "track", "pivot", "static")
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,7 @@ class Splitter:
 class Crystal:
     id: str
     pos: Pos
-    role: Literal["target", "trap", "decoy"]  # a decoy lights up but does nothing
+    role: Literal["target", "trap", "decoy"]  # a decoy lights up; the GM decides what it does (harm or a side goal)
     faces: frozenset[Dir]
     colour: str | None = None
     opens: str | None = None
@@ -91,13 +91,6 @@ class Plate:
 
 
 @dataclass(frozen=True)
-class Enemy:
-    id: str
-    pos: Pos
-    kind: str = ""
-
-
-@dataclass(frozen=True)
 class Board:
     width: int
     height: int
@@ -110,7 +103,6 @@ class Board:
     filters: Mapping[Pos, str] = field(default_factory=dict)
     plates: tuple[Plate, ...] = ()
     doors: Mapping[str, frozenset[Pos]] = field(default_factory=dict)
-    enemies: tuple[Enemy, ...] = ()
     raised_platforms: frozenset[Pos] = frozenset()
     open_doors: frozenset[str] = frozenset()
     applied_plates: frozenset[str] = frozenset()  # plates whose effects this board already shows
@@ -170,7 +162,7 @@ class Board:
         if pos in self.emitter_at or pos in self.splitter_at or pos in self.crystals_at:
             return True
         m = self.mirror_at.get(pos)
-        return m is not None and m.kind in ("static", "reflective_wall")
+        return m is not None and m.kind == "static"
 
     def can_hold_mirror(self, pos: Pos) -> bool:
         """A mirror may stand here and work: floor or a pressure plate (which it holds down),
@@ -291,7 +283,7 @@ def parse_ascii(text: str, pieces: Mapping[str, Any] | None = None) -> Board:
     mirror_specs: dict[str, Any] = {}
     cell_specs: dict[Pos, Any] = {}
     for key, spec in pieces.items():
-        if key in ("enemies", "doors"):
+        if key in ("enemies", "doors"):  # (enemies: dropped 2026-12-18; old files still load)
             continue
         if len(key) == 1 and key.isalpha():
             mirror_specs[key] = spec
@@ -366,7 +358,7 @@ def parse_ascii(text: str, pieces: Mapping[str, Any] | None = None) -> Board:
                 except KeyError:
                     raise ParseError(f"{label}: bad facing {mspec['facing']!r} for mirror '{ch}'") from None
                 kind = mspec.get("kind", "movable" if ch.isupper() else "static")
-                allowed = ("movable", "track", "pivot") if ch.isupper() else ("static", "reflective_wall")
+                allowed = ("movable", "track", "pivot") if ch.isupper() else ("static",)
                 if kind not in allowed:
                     raise ParseError(f"{label}: mirror '{ch}' cannot be kind {kind!r} (allowed: {', '.join(allowed)})")
                 track = None
@@ -408,10 +400,6 @@ def parse_ascii(text: str, pieces: Mapping[str, Any] | None = None) -> Board:
             if not ok:
                 raise ParseError(f"{plate.id}: plate effect {eff.kind} refers to unknown target {eff.target!r}")
 
-    enemies = tuple(
-        Enemy(f"E{i + 1}", check_label(e["pos"], f"enemy {i + 1}"), e.get("kind", ""))
-        for i, e in enumerate(pieces.get("enemies", ()))
-    )
     return Board(
         width=width,
         height=height,
@@ -424,7 +412,6 @@ def parse_ascii(text: str, pieces: Mapping[str, Any] | None = None) -> Board:
         filters=filters,
         plates=tuple(plates),
         doors=doors,
-        enemies=enemies,
         raised_platforms=frozenset(raised),
     )
 

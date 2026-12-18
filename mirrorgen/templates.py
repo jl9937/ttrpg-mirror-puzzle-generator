@@ -1,5 +1,5 @@
 """Room shapes for the generator: rectangle, octagon (cut corners), partition (a
-middle wall with reflective ends and a statue holding the target, like the Hall)."""
+middle wall with fixed mirrors at its ends and a statue holding the target, like the Hall)."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class Room:
     entry: Pos
     exit: str = ""  # id of the locked door the target opens ("" if the doors are open); never the entry door
     doors: dict[str, set[Pos]] = field(default_factory=dict)
-    fixed_mirrors: list[Mirror] = field(default_factory=list)  # reflective walls
+    fixed_mirrors: list[Mirror] = field(default_factory=list)  # fixed mirrors in the walls (the partition's ends, reflecting corners)
     partition_x: int | None = None
     statue: Pos | None = None  # the target's cell, in the partition
     statue_face: Dir | None = None  # travel direction that lights it
@@ -130,10 +130,10 @@ def _partition(room: Room, rng: random.Random) -> None:
     x = rng.randint(w // 3, 2 * w // 3 - 1)
     for y in range(4, h - 4):
         room.terrain[y][x] = Terrain.WALL
-    side = rng.choice([1, -1])  # which side the reflective ends stand on
+    side = rng.choice([1, -1])  # which side the end mirrors stand on
     top, bottom = (Diag.SE, Diag.NE) if side == 1 else (Diag.SW, Diag.NW)
-    room.fixed_mirrors.append(Mirror("", (x + side, 3), top, "reflective_wall"))
-    room.fixed_mirrors.append(Mirror("", (x + side, h - 4), bottom, "reflective_wall"))
+    room.fixed_mirrors.append(Mirror("", (x + side, 3), top, "static"))
+    room.fixed_mirrors.append(Mirror("", (x + side, h - 4), bottom, "static"))
     room.partition_x = x
     room.statue = (x, h // 2)
     room.statue_face = rng.choice([Dir.E, Dir.W])
@@ -190,7 +190,7 @@ def build_room(config: GenConfig, rng: random.Random) -> Room:
             diagonal = _cut(room, r.corner_cut)
             if config.rules.diagonal_walls_reflect:
                 for pos, corner in sorted(diagonal, key=lambda pc: (pc[0][1], pc[0][0])):
-                    room.fixed_mirrors.append(Mirror("", pos, CORNER_FACING[corner], "reflective_wall"))
+                    room.fixed_mirrors.append(Mirror("", pos, CORNER_FACING[corner], "static"))
         if template == "partition":
             _partition(room, rng)
         elif template in SHAPERS:

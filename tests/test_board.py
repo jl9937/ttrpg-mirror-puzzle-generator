@@ -25,7 +25,7 @@ def test_hall_parses():
     assert (board.width, board.height) == (23, 15)
     movable = [m for m in board.mirrors.values() if m.kind == "movable"]
     assert sorted(m.id for m in movable) == ["A", "B", "C", "D"]
-    walls = [m for m in board.mirrors.values() if m.kind == "reflective_wall"]
+    walls = [m for m in board.mirrors.values() if m.id in ("a", "b")]  # the middle wall's ends
     assert sorted(m.pos for m in walls) == [label_to_pos("J4"), label_to_pos("J12")]
     # 5 cells hold crystals (4 corner traps and the angel at I8); I8 holds two.
     assert len({c.pos for c in board.crystals}) == 5
@@ -75,7 +75,7 @@ def test_sink_pieces():
     assert track.kind == "track"
     assert track.track == frozenset({label_to_pos(c) for c in ("D3", "E3", "F3")})
     assert board.mirrors["a"].kind == "static"
-    assert board.mirrors["s"].kind == "reflective_wall"
+    assert board.mirrors["s"].kind == "static"
     assert board.filters == {label_to_pos("G3"): "red"}
     assert board.terrain_at(label_to_pos("D5")) is Terrain.GLASS
     assert board.terrain_at(label_to_pos("E5")) is Terrain.PIT
@@ -91,8 +91,7 @@ def test_sink_pieces():
     (target,) = [c for c in board.crystals if c.role == "target"]
     assert target.faces == frozenset({Dir.E, Dir.N})
     assert (target.colour, target.opens) == ("red", "north")
-    (enemy,) = board.enemies
-    assert (enemy.pos, enemy.kind) == (label_to_pos("C2"), "ghoul")
+    assert not hasattr(board, "enemies")  # enemies are the GM's business (dropped 2026-12-18)
 
 
 def test_with_mirror_returns_new_board():
@@ -112,7 +111,7 @@ def test_can_hold_mirror_and_is_walkable():
         assert board.can_hold_mirror(c(ok)), ok
     for bad in ("A1", "D5", "E5", "G3", "J3", "G4", "E2", "G5", "B4", "I5", "C6", "F6", "I4"):
         # wall, glass, pit, filter, door, platform, emitter, splitter,
-        # static mirror, reflective wall, target crystal, trap crystal, pillar
+        # static mirror, static mirror, target crystal, trap crystal, pillar
         assert not board.can_hold_mirror(c(bad)), bad
     assert board.can_take_mirror(c("E5")) and not board.can_hold_mirror(c("E5"))  # a pit swallows a mirror
     for walk in ("C2", "B2", "E4"):  # floor, entry, plate
@@ -195,3 +194,10 @@ def test_parse_error_is_a_value_error():
 def test_emitter_colour_comes_from_the_pieces_table():
     board = parse_ascii("#@>#", {"C1": {"colour": "red"}})
     assert board.emitters[0].colour == "red"
+
+
+def test_old_settings_with_mirrored_walls_or_enemies_still_load():
+    # both were dropped 2026-12-18: saved links and files that name them must still open
+    from mirrorgen.config import parse_config
+    cfg = parse_config({"pieces": {"reflective_walls": 1, "enemies": 3}})
+    assert not hasattr(cfg.pieces, "enemies") and not hasattr(cfg.pieces, "reflective_walls")

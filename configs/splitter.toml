@@ -19,10 +19,9 @@ emitters = 1
 targets = 2
 movable_mirrors = 4
 track_mirrors = 0
-static_mirrors = 0
+static_mirrors = 1
 turnable_mirrors = 0        # push-and-turn mirrors: off by default (review 2026-12-17: push only or turn only)
 pivot_mirrors = 1           # turned where they stand, never pushed
-reflective_walls = 1
 splitters = 1
 filters = 0
 plates = 0
@@ -30,7 +29,6 @@ pillars = 6
 pits = 0
 glass = 0
 trap_crystals = 4
-enemies = 2
 
 [rules]
 allow_pull = false

@@ -43,7 +43,7 @@ def test_a_decoy_crystal_takes_another_colour(seed):
     _, end = solved(p)
     assert target.id in end.lit and decoy.id not in end.decoys
     notes = gm_notes(p)
-    assert f"Decoy crystal at {pos_to_label(decoy.pos)}" in notes and "nothing happens" in notes
+    assert f"Decoy crystal at {pos_to_label(decoy.pos)}" in notes and "side goal" in notes
 
 
 def test_a_decoy_lights_up_without_counting():

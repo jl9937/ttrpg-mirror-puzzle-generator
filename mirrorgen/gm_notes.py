@@ -107,7 +107,7 @@ def gm_notes(p: Puzzle) -> str:
     targets = [c for c in b.crystals if c.role == "target"]
     traps = [c for c in b.crystals if c.role == "trap"]
     movable = sorted((m for m in b.mirrors.values() if m.kind in ("movable", "track", "pivot")), key=lambda m: m.id)
-    fixed = sorted((m for m in b.mirrors.values() if m.kind in ("static", "reflective_wall")), key=lambda m: m.id)
+    fixed = sorted((m for m in b.mirrors.values() if m.kind == "static"), key=lambda m: m.id)
 
     title = p.name + (f" (seed {p.seed})" if p.seed is not None else "")
     lines = [f"# {title}", ""]
@@ -120,7 +120,7 @@ def gm_notes(p: Puzzle) -> str:
 
     lines += ["## Rules", "",
               "- The beam is always on. A creature that moves through the beam, or starts its turn in it, takes 2d10 acid damage.",
-              "- If the beam hits a trap crystal, it explodes: creatures within 20 feet make a DC 14 Constitution saving throw, taking 3d10 acid damage on a failure.",
+              "- If the beam hits a trap crystal, something bad happens: you choose what (a blast, an alarm, a curse, guards waking).",
               *_goal_lines(targets),
               _turning_line(movable),
               "- In combat a creature gets one free action a turn to move with a pillar or to turn a mirror to any facing (not both). "
@@ -161,13 +161,13 @@ def gm_notes(p: Puzzle) -> str:
         lines.append(f"- Target crystal at {L(t.pos)}, lit only by a beam arriving from the {sides} side{colour}.")
     for dc in (c for c in b.crystals if c.role == "decoy"):
         sides = " or ".join(sorted(WORD[d.reverse] for d in dc.faces))
-        lines.append(f"- Decoy crystal at {L(dc.pos)}: a {dc.colour} beam arriving from the {sides} side lights it, and nothing happens.")
+        lines.append(f"- Decoy crystal at {L(dc.pos)}: a {dc.colour} beam arriving from the {sides} side lights it. You choose what that does: something bad, or a side goal (a hidden cache, a clue).")
     if traps:
         target_cells = {t.pos for t in targets}
         names = [L(t.pos) + (" (back of the target)" if t.pos in target_cells else "") for t in traps]
         lines.append(f"- Trap crystals at {', '.join(names)}.")
     for m in fixed:
-        lines.append(f"- Fixed mirror {m.id} at {L(m.pos)}, facing {m.facing.name}" + (" (part of the wall)." if m.kind == "reflective_wall" else "."))
+        lines.append(f"- Fixed mirror {m.id} at {L(m.pos)}, facing {m.facing.name}" + ".")
     numbers = plate_numbers(b)
     for pl in b.plates:
         lines.append(f"- Pressure plate {numbers[pl.id]} at {L(pl.pos)}: while a creature or a mirror pillar stands on it, {_effects(b, pl)}.")
@@ -175,8 +175,6 @@ def gm_notes(p: Puzzle) -> str:
         lines.append(f"- {colour.capitalize()} stained glass at {L(pos)}: a beam passing through it turns {colour}.")
     for sp in b.splitters:
         lines.append(f"- Beam splitter at {L(sp.pos)} ({sp.orient}): the beam carries straight on and a copy turns off it.")
-    for en in b.enemies:
-        lines.append(f"- Enemy {en.id}{' (' + en.kind + ')' if en.kind else ''} starts at {L(en.pos)}.")
     lines += ["", "| Mirror | Starts at | Facing | Ends at | Facing |", "|---|---|---|---|---|"]
     for m in movable:
         f = final.mirrors[m.id]

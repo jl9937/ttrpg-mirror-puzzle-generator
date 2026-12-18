@@ -7,11 +7,10 @@ Each attempt:
 3. scrambles that layout into a starting layout by undoing pushes (so the mirrors
    can be pushed back) and turning mirrors, keeping a few in place;
 4. puts trap crystals where near-misses send the beam;
-5. solves the result from scratch and keeps it if the cheapest plan is in range;
-6. places enemies near the beam's path at the start, middle and end.
+5. solves the result from scratch and keeps it if the cheapest plan is in range.
 
 Extra pieces (milestone M8) start from the solved layout, so each one matters:
-static mirrors and reflective walls are mirrors the solution uses, frozen in
+static mirrors are mirrors the solution uses, frozen in
 place; a pressure plate turns a static mirror into its solved facing; a colour
 filter sits on the solved beam and the target takes its colour (which also makes
 the exit a coloured door); a decoy crystal of another colour sits where a near miss
@@ -33,7 +32,7 @@ from collections import Counter, deque
 from dataclasses import replace
 
 from mirrorgen.beam import reflect, trace
-from mirrorgen.board import Board, Enemy, Mirror, Terrain, parse_ascii
+from mirrorgen.board import Board, Mirror, Terrain, parse_ascii
 from mirrorgen.config import FILTER_COLOURS, DifficultyConfig, GenConfig
 from mirrorgen.geometry import Diag, Dir, Pos, label_to_pos, pos_to_label
 from mirrorgen.puzzle import NotSolvable, Puzzle, make_puzzle
@@ -350,7 +349,7 @@ def _mirror_costs(board: Board, pos: Pos, d: Dir, target=None) -> tuple[dict, in
     a mirror on free floor costs 1, fixed mirrors turn it for free. Returns the cost of every
     (square, travel direction) reached and, with a `target` crystal, the cost of lighting it
     (None if it can't be lit; the search stops there)."""
-    fixed = {m.pos: m.facing for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")}
+    fixed = {m.pos: m.facing for m in board.mirrors.values() if m.kind == "static"}
     blocked = {Terrain.WALL, Terrain.PILLAR, Terrain.DOOR}
     raised = board.raised_platforms
     others = set(board.crystals_at) | set(board.emitter_at)
@@ -897,7 +896,7 @@ def push_estimate(board: Board, solution: dict[str, tuple[Pos, Diag]]) -> int | 
     total = 0
     for mid, (pos, facing) in solution.items():
         m = board.mirrors[mid]
-        if m.kind in ("static", "reflective_wall"):
+        if m.kind == "static":
             continue
         dist = pm.distances(m).get(pos)
         if dist is None:
@@ -952,10 +951,6 @@ def _track(lay: _Layout, a: Pos, b: Pos, rng: random.Random) -> list[Pos]:
                 break
             cells.append(p)
     return sorted(cells, key=lambda q: (q[1], q[0]))
-
-
-def _wall_backed(lay: _Layout, pos: Pos, facing: Diag) -> bool:
-    return any(lay.char(_step(pos, d.reverse)) == "#" for d in facing.components)
 
 
 def _beam_cells_with_dirs(beam) -> list[tuple[Pos, Dir]]:
@@ -1014,14 +1009,9 @@ def _construct_solution(lay: _Layout, rng: random.Random, n_pick: int, need: int
 
 
 def _assign_roles(lay: _Layout, placements, used: set[str], config: GenConfig, rng: random.Random):
-    """Choose which used mirrors become reflective walls, static mirrors and track mirrors."""
+    """Choose which used mirrors become static, pivot and track mirrors."""
     p = config.pieces
-    pool = sorted(used)
-    backed = [m for m in pool if _wall_backed(lay, *placements[m])]
-    if len(backed) < p.reflective_walls:
-        return None
-    walls = rng.sample(backed, p.reflective_walls)
-    rest = [m for m in pool if m not in walls]
+    rest = sorted(used)
     statics = rng.sample(rest, p.static_mirrors)
     rest = [m for m in rest if m not in statics]
     if len(rest) < p.pivot_mirrors:
@@ -1037,18 +1027,18 @@ def _assign_roles(lay: _Layout, placements, used: set[str], config: GenConfig, r
         return None
     spare_tracks = rng.sample(unused, p.spare_track_mirrors)
     spare_pivots = rng.sample([m for m in unused if m not in spare_tracks], p.spare_pivot_mirrors)
-    return walls, statics, tracks + spare_tracks, pivots + spare_pivots, set(spare_tracks + spare_pivots)
+    return statics, tracks + spare_tracks, pivots + spare_pivots, set(spare_tracks + spare_pivots)
 
 
-def _freeze(lay: _Layout, placements, walls, statics, plates: int, beam_cells, rng: random.Random) -> None:
+def _freeze(lay: _Layout, placements, statics, plates: int, beam_cells, rng: random.Random) -> None:
     """Turn chosen mirrors into fixed pieces on the map; the first `plates` static mirrors start
     turned away and get a pressure plate that turns them back."""
-    for i, mid in enumerate(sorted(walls) + sorted(statics)):
+    for i, mid in enumerate(sorted(statics)):
         pos, facing = placements[mid]
         letter = next(lay.fixed_letters)
-        kind = "reflective_wall" if mid in walls else "static"
+        kind = "static"
         start_facing = facing
-        if kind == "static" and i - len(walls) < plates:
+        if i < plates:
             steps = rng.randint(1, 3)
             for _ in range(steps):
                 start_facing = start_facing.ccw
@@ -1130,32 +1120,6 @@ def _place_filters(lay: _Layout, solution, count: int, beam_cells, rng: random.R
         cell = rng.choice(cells)
         lay.put(cell, "$")
         lay.pieces[pos_to_label(cell)] = {"filter": colour}
-
-
-def _place_enemies(puzzle: Puzzle, count: int, rng: random.Random) -> Puzzle:
-    """Enemies wait near the beam's path at the start, half way and at the end, never in the start beam."""
-    if not count:
-        return puzzle
-    board = puzzle.board
-    report = puzzle.safety()
-    beams = [report.start, report.steps[len(report.steps) // 2].beam if report.steps else report.start, report.final]
-    start_cells = set(report.start.cells)
-    mirror_cells = {m.pos for m in board.mirrors.values()} | {m.pos for m in puzzle.final_board().mirrors.values()}
-    blocked = start_cells | mirror_cells | _around(board.entry)
-    floor = [(x, y) for y in range(board.height) for x in range(board.width)
-             if board.is_walkable((x, y)) and (x, y) not in blocked]
-    chosen: list[Pos] = []
-    for i in range(count):
-        cells = set(beams[i % 3].cells)
-        near = [q for q in floor if q not in chosen and any(max(abs(q[0] - x), abs(q[1] - y)) <= 2 for x, y in cells)]
-        if not near:
-            raise _Reject("no room for the enemies")
-        chosen.append(rng.choice(near))
-    enemies = tuple(Enemy(f"E{i + 1}", pos, "") for i, pos in enumerate(chosen))
-    return replace(puzzle, board=replace(board, enemies=enemies))
-
-
-# --- how much reasoning the room takes (difficulty levels, agreed 2026-12-17) ------------------
 
 
 def _check_reasoning(lay: _Layout, board: Board, start: dict, solution: dict, d) -> None:
@@ -1713,7 +1677,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
     _place_windows(lay, rng, p.glass)  # before the route, which may or may not look through them
     # pits come later, near the solved beam, where they get in the way
 
-    n_fixed = p.static_mirrors + p.reflective_walls
+    n_fixed = p.static_mirrors
     n_spare = p.spare_track_mirrors + p.spare_pivot_mirrors
     n_pick = p.movable_mirrors + p.track_mirrors + p.pivot_mirrors + n_fixed + n_spare
     need = max(config.difficulty.min_mirrors_in_solution + n_fixed, n_fixed + p.track_mirrors)
@@ -1745,11 +1709,11 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
             break
     else:
         raise _Reject("no solution fits the fixed and track mirrors")
-    walls, statics, tracks, pivots, spares = roles
+    statics, tracks, pivots, spares = roles
     solved_cells = set(trace(lay.board(placements)).cells)
-    _freeze(lay, placements, walls, statics, p.plates, solved_cells, rng)
+    _freeze(lay, placements, statics, p.plates, solved_cells, rng)
     # the remaining mirrors, relabelled A, B, C...
-    rename = dict(zip(sorted(m for m in placements if m not in walls and m not in statics), MIRROR_LETTERS))
+    rename = dict(zip(sorted(m for m in placements if m not in statics), MIRROR_LETTERS))
     solution = {rename[m]: v for m, v in placements.items() if m in rename}
     used = {rename[m] for m in used if m in rename}
     tracks = {rename[m] for m in tracks}
@@ -1852,7 +1816,7 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         raise _Reject("the cheapest solution moves too few mirrors")
     if route and (fewest_mirrors(board) or 0) < d.min_bends:
         raise _Reject("a shortcut needs fewer mirrors")
-    fixed_ids = {m.id for m in board.mirrors.values() if m.kind in ("static", "reflective_wall")} - {m.id for m in board.mirrors.values() if m.pos in {f.pos for f in room.fixed_mirrors}}
+    fixed_ids = {m.id for m in board.mirrors.values() if m.kind == "static"} - {m.id for m in board.mirrors.values() if m.pos in {f.pos for f in room.fixed_mirrors}}
     if any(final.mirrors[m].pos not in end.cells for m in fixed_ids):
         raise _Reject("the cheapest solution skips a fixed mirror")
     if any((final.mirrors[m].pos, final.mirrors[m].facing) != (board.mirrors[m].pos, board.mirrors[m].facing) for m in spares):
@@ -1865,4 +1829,4 @@ def _attempt(config: GenConfig, rng: random.Random, seed: int) -> Puzzle:
         raise _Reject("the cheapest solution does not need the pressure plate")
     if any(sp.pos not in end.cells for sp in board.splitters[:1]):
         raise _Reject("the cheapest solution skips the splitter")
-    return _place_enemies(puzzle, p.enemies, rng)
+    return puzzle

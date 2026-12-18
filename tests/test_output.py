@@ -121,7 +121,7 @@ def groups(svg_text, cls):
 def test_svg_is_well_formed_and_has_every_piece(hall_puzzle):
     text = svg_map(hall_puzzle.board)
     assert ET.fromstring(text).tag == SVG + "svg"
-    assert len(groups(text, "mirror")) == 4
+    assert len(groups(text, "mirror")) == 6  # 4 movable, and the middle wall's 2 fixed ends (mirrored walls dropped 2026-12-18)
     assert len(groups(text, "pillar")) == 6
     assert len(groups(text, "crystal")) == 6  # I8 holds two
     assert len(groups(text, "target")) == 1
@@ -177,7 +177,7 @@ def test_gm_notes_warn_and_estimate_rounds(hall_puzzle):
 
 def test_gm_notes_give_rules_and_cost(hall_puzzle):
     notes = gm_notes(hall_puzzle)
-    assert "2d10" in notes and "3d10" in notes
+    assert "2d10" in notes and "trap crystal, something bad happens" in notes
     assert f"{hall_puzzle.cost} actions" in notes
 
 

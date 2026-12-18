@@ -6,7 +6,7 @@ import json
 from dataclasses import asdict
 from typing import Any
 
-from mirrorgen.board import Board, Crystal, Effect, Emitter, Enemy, Mirror, Plate, Splitter, Terrain
+from mirrorgen.board import Board, Crystal, Effect, Emitter, Mirror, Plate, Splitter, Terrain
 from mirrorgen.geometry import Diag, Dir, label_to_pos, pos_to_label
 from mirrorgen.pushing import Action
 from mirrorgen.puzzle import Puzzle
@@ -44,7 +44,6 @@ def board_to_dict(b: Board) -> dict[str, Any]:
             {"id": p.id, "pos": L(p.pos), "effects": [asdict(e) for e in p.effects]} for p in b.plates
         ],
         "doors": {d: sorted(L(p) for p in cells) for d, cells in sorted(b.doors.items())},
-        "enemies": [{"id": e.id, "pos": L(e.pos), "kind": e.kind} for e in b.enemies],
         "raised_platforms": sorted(L(p) for p in b.raised_platforms),
         "open_doors": sorted(b.open_doors),
     }
@@ -72,7 +71,6 @@ def board_from_dict(d: dict[str, Any]) -> Board:
         filters={P(k): v for k, v in d["filters"].items()},
         plates=tuple(Plate(p["id"], P(p["pos"]), tuple(Effect(**e) for e in p["effects"])) for p in d["plates"]),
         doors={k: frozenset(P(x) for x in v) for k, v in d["doors"].items()},
-        enemies=tuple(Enemy(e["id"], P(e["pos"]), e["kind"]) for e in d["enemies"]),
         raised_platforms=frozenset(P(x) for x in d["raised_platforms"]),
         open_doors=frozenset(d["open_doors"]),
     )

@@ -250,7 +250,7 @@ def _configs_for_layout(board, rules, held, pool, dists, slots: dict[Pos, Diag])
     # Here every plate in `held` counts as held; who holds it (a player or a mirror) is settled below.
     loose = replace(rules, max_players_on_plates=max(len(held), rules.max_players_on_plates))
     stand_ins = [Mirror(f"slot{i}", p, slots[p]) for i, p in enumerate(slot_cells)]
-    fixed = {m.id: m for m in board.mirrors.values() if m.kind in ("static", "reflective_wall") or m.id in board.fallen_mirrors}
+    fixed = {m.id: m for m in board.mirrors.values() if m.kind == "static" or m.id in board.fallen_mirrors}
     bare = replace(board.without_mirrors(m.id for m in pool), mirrors={**fixed, **{s.id: s for s in stand_ins}})
     if not is_solved(bare, loose, held):
         return []

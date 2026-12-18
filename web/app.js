@@ -46,12 +46,10 @@ const FIELDS = [
   ["pieces", "decoy_mirrors", "Decoy fixed mirrors", "int", { min: 0, max: 2, help: "Fixed mirrors the answer doesn't use, where a wrong idea sends the beam." }],
   ["pieces", "decoys", "Decoy crystals", "int", { min: 0, max: 2, help: "Needs stained glass." }],
   ["pieces", "trap_crystals", "Trap crystals", "int", { min: 0, max: 12 }],
-  ["pieces", "enemies", "Enemies to place", "int", { min: 0, max: 12 }],
   ["pieces", "pillars", "Stone pillars", "int", { min: 0, max: 30 }],
   ["pieces", "pits", "Pits", "int", { min: 0, max: 20 }],
   ["pieces", "glass", "Glass windows", "int", { min: 0, max: 4, help: "2–4 squares of glass set into an inside wall. The beam passes; people don't. The answer may or may not use them." }],
   ["rules", "max_players_on_plates", "PCs who may stand on plates", "int", { min: 0, max: 6, box: "pieces" }],
-  ["pieces", "reflective_walls", "Mirrored walls", "int", { min: 0, max: 8, advanced: true }],
   ["pieces", "splitters", "Beam splitters", "int", { min: 0, max: 2, advanced: true }],
   ["pieces", "emitters", "Beam sources", "int", { min: 1, max: 2, advanced: true }],
   ["pieces", "targets", "Target crystals", "int", { min: 1, max: 2, advanced: true, help: "Two targets need two beam sources or a splitter." }],
@@ -493,7 +491,11 @@ const newRandomSeed = () => 1 + Math.floor(Math.random() * 99999);
 
 // ---- helper workers: random rooms are searched by several at once ---------------------------
 
-const POOL = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+// Helpers that race to find a room: one per core but one, up to 8. Each loads its own Python
+// (roughly 100–200 MB), so devices that report little memory (phones) get fewer. (Chrome reports
+// at most 8 GB, so anything above 4 counts as plenty.)
+const MEMORY_CAP = navigator.deviceMemory && navigator.deviceMemory <= 4 ? 2 : 8;
+const POOL = Math.max(1, Math.min(MEMORY_CAP, (navigator.hardwareConcurrency || 2) - 1));
 let pool = []; // {w: Worker, ready: bool}
 let race = null; // the random search under way: {left, racers, errors}
 
@@ -552,13 +554,12 @@ function run(message) {
   if (message?.type === "generate") saveToUrl();
   const tick = () => {
     const s = Math.round((Date.now() - started) / 1000);
-    setStatus((progress
-      ? `Attempt ${progress.attempt} of ${progress.total} · rejected most often: ${progress.top} · ${s} s`
-      : `Generating and solving… ${s} s`) + (race ? ` · ${race.left} searching at once` : "")
-      + (message?.level === "Hard" ? " · Hard rooms usually take 1–5 minutes" : ""));
+    // a spinner and the time: each helper counts its own attempts, so a shared count jumps about
+    const spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[Math.floor((Date.now() - started) / 100) % 10];
+    setStatus(`${spin} Generating… ${s} s`);
   };
   tick();
-  timer = setInterval(tick, 500);
+  timer = setInterval(tick, 100);
   if (message) worker.postMessage(message);
 }
 

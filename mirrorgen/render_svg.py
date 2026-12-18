@@ -232,12 +232,6 @@ def _mirror(board: Board, m, out: list[str], cls: str = "mirror", **style) -> No
         face = _el("line", class_="face", x1=a[0], y1=a[1], x2=b[0], y2=b[1], stroke="#777", stroke_width=2, stroke_dasharray="3 3")
         out.append(f'<g class="ghost" data-id={quoteattr(m.id)}>{body}{face}</g>')
         return
-    if kind == "reflective_wall":
-        # a wall with a mirrored face: black body (the triangle) and a thick mirror line
-        body = _el("polygon", points=_points(pts), fill="#000")
-        face = _el("line", class_="face", x1=a[0], y1=a[1], x2=b[0], y2=b[1], stroke="#000", stroke_width=4, stroke_linecap="round")
-        out.append(f'<g class="reflective-wall" data-id={quoteattr(m.id)} data-facing="{m.facing.name}">{body}{face}</g>')
-        return
     fill = "#bbb" if kind == "static" else "#fff"
     body = _el("polygon", points=_points(pts), fill=fill, stroke="#000", stroke_width=1)
     face = _el("line", class_="face", x1=a[0], y1=a[1], x2=b[0], y2=b[1], stroke="#000", stroke_width=4, stroke_linecap="round")
@@ -310,7 +304,6 @@ def _others(board: Board, out: list[str]) -> None:
         out.append(f'<g class="splitter" data-id={quoteattr(s.id)}>{_splitter_svg(s.pos, s.orient)}</g>')
     ex, ey = _centre(board.entry)
     out.append(f'<g class="entry"><text x="{_n(ex)}" y="{_n(ey + 5)}" font-family="sans-serif" font-size="14" font-weight="bold" text-anchor="middle">@</text></g>')
-    # Enemies are not drawn: the GM notes say where they start.
 
 
 def plate_numbers(board: Board) -> dict[str, int]:
@@ -392,7 +385,7 @@ def _legend_entries(board: Board, beam: BeamResult, dash: dict[str, str], held: 
              ("track", False): "Track mirror (can't turn)",
              ("track", True): "Turning track mirror",
              ("pivot", True): "Pivot mirror (turns; can't move)",
-             ("static", False): "Fixed mirror (never moves)", ("reflective_wall", False): "Mirrored wall"}
+             ("static", False): "Fixed mirror (never moves)"}
     for key in names:
         if key in shown:
             k, turn = key
@@ -402,8 +395,8 @@ def _legend_entries(board: Board, beam: BeamResult, dash: dict[str, str], held: 
         entries.append((track, "Track (its mirror slides only here)"))
     if board.fallen_mirrors:
         entries.append((_cell_svg(Terrain.PIT, o) + _fallen(Mirror("A", o, Diag.NE)), "Mirror lost in a pit"))
-    crystal_names = {"target": "Target crystal (ticked side lights it)", "decoy": "Decoy crystal (does nothing)",
-                     "trap": "Trap crystal (explodes)"}
+    crystal_names = {"target": "Target crystal (ticked side lights it)", "decoy": "Decoy crystal (something bad, or a side goal)",
+                     "trap": "Trap crystal (something bad)"}
     for role in ("target", "decoy", "trap"):
         if role in roles:
             cr = Crystal("c", o, role, frozenset({Dir.E}) if role != "trap" else frozenset(Dir))

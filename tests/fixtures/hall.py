@@ -25,8 +25,8 @@ HALL_PIECES = {
     "B": {"facing": "SW"},
     "C": {"facing": "NW"},
     "D": {"facing": "SW"},
-    "a": {"facing": "SE", "kind": "reflective_wall"},
-    "b": {"facing": "NE", "kind": "reflective_wall"},
+    "a": {"facing": "SE", "kind": "static"},
+    "b": {"facing": "NE", "kind": "static"},
     "I8": {
         "crystals": [
             {"role": "target", "faces": "E"},

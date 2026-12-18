@@ -77,19 +77,19 @@ Out of scope:
     - `static`: never moves. A held pressure plate can rotate it.
   - **Turning** (ruled by the user, 2026-12-17): a `movable` or `track` mirror can be turned by hand only if it is marked `turnable`; by default it can't, and keeps its facing however it is pushed. A `pivot` mirror is always turnable. In the pieces table: `"turnable": true`. Puzzle files written before this rule have no `turnable` key, and read as turnable (the old rule).
   - **Mirror types** (generator and web page): a named mix of these abilities: push or not, turn or not, on a track or not. Push + no turn = `movable`; push + turn = turnable `movable`; track = `track` (turnable or not); turn only = `pivot`; neither = `static`.
-    - `reflective_wall`: a static mirror that is part of a wall, for example an angled wall end. It renders as a wall.
-  - Map letters: uppercase `A–Z` = movable or track mirror. Lowercase `a–z` = static or reflective wall. The facing and kind come from the pieces table (section 5).
+    - (`reflective_wall`, a static mirror drawn as part of a wall, was dropped by the user on 2026-12-18: it behaved exactly like `static`. The Hall's middle-wall ends are `static` now.)
+  - Map letters: uppercase `A–Z` = movable or track mirror. Lowercase `a–z` = static. The facing and kind come from the pieces table (section 5).
 - **Beam splitter** (`/` or `\`): a fixed, two-sided, half-silvered pane. The beam continues straight **and** a reflected copy leaves the pane.
   `/` reflects E→N, N→E, W→S, S→W. `\` reflects E→S, S→E, W→N, N→W.
-- **Crystal** (`*` with entries in the pieces table, or `!` as shorthand for a trap hit from any side). A crystal has a `role` (`target` or `trap`), `faces` (the set of **travel directions** that hit it), an optional `colour` (targets only; `None` means any colour) and an optional `opens` door id.
+- **Crystal** (`*` with entries in the pieces table, or `!` as shorthand for a trap hit from any side). A crystal has a `role` (`target`, `trap` or `decoy`), `faces` (the set of **travel directions** that hit it), an optional `colour` (targets only; `None` means any colour) and an optional `opens` door id.
   - One cell can hold several crystals with disjoint `faces`. Example: the angel statue has a target on its west face (`faces={E}`) and a trap on its east face (`faces={W}`).
-  - A beam entering a crystal cell always stops there. If a crystal's `faces` contains the travel direction, that crystal is hit: a target is **lit** if the colour matches, and a trap is **triggered**. If no crystal matches, the beam is simply absorbed.
+  - A beam entering a crystal cell always stops there. If a crystal's `faces` contains the travel direction, that crystal is hit: a target is **lit** if the colour matches, and a trap is **triggered**: something bad happens, and the GM chooses what (user, 2026-12-18: the rules stay generic). If no crystal matches, the beam is simply absorbed.
 - **Pressure plate** (`+`): it is **held** only while a creature or a mirror stands on it. While held, it applies its effects:
   `rotate_mirror(id, steps=1)`, `raise_platform(pos)` / `lower_platform(pos)`, or `open_door(id)`. The beam crossing a plate does **not** press it.
   A mirror pushed onto a plate holds it down for as long as it stays there (ruled by the user, 2026-12-16), so no player has to. It still reflects the beam as usual.
 - **Pit and mirror**: a mirror pushed into a pit falls in and is lost (ruled by the user, 2026-12-16). The beam passes over it, and it can never be pushed or turned again. The pit stays a pit; a pit square holds only one fallen mirror.
-- **Decoy crystal**: a crystal (`*`, `role = "decoy"`) with a colour. A beam of that colour lights it, but lighting it does nothing. It is there to look like the goal.
-- **Enemies**: listed in the pieces table only, never on the map. They do not block the beam or affect the solver.
+- **Decoy crystal**: a crystal (`*`, `role = "decoy"`) with a colour. A beam of that colour lights it; the GM chooses what that does: something bad, or a side goal (user, 2026-12-18). It is there to look like the goal.
+- **Enemies**: dropped by the user on 2026-12-18 (the GM's business). Old files with an `enemies` entry still load; it is ignored.
 
 ### 2.4 Beam tracing
 - Every emitter fires at the same time. The beam is continuous and instant.
@@ -115,7 +115,7 @@ The starting layout must **not** meet the win condition, must not trigger any tr
 - **Push**: the pusher stands orthogonally next to a mirror and pushes it one cell directly away. The destination must be a cell a mirror can stand on (floor or a plate) or a pit, and must be empty. A track mirror's destination must be on its track. The pusher then moves into the mirror's old cell. Pushing does not change the mirror's facing.
 - **Pull**: not allowed by default (`allow_pull = false`). If it is enabled, it is the reverse of a push: the pusher steps back and drags the mirror.
 - **Rotate**: the pusher stands orthogonally next to the mirror and turns it 90° either way. Each 90° counts as one action.
-- Static mirrors and reflective walls cannot be pushed or rotated by hand. Other mirrors can be rotated by hand only if they are turnable (see Mirror kinds).
+- Static mirrors cannot be pushed or rotated by hand. Other mirrors can be rotated by hand only if they are turnable (see Mirror kinds).
 - A pusher holding a plate is a *second* player: that plate cell counts as occupied while the plate is held.
 - A plate a mirror stands on is held from the moment the mirror arrives until it leaves. If that opens a door or moves a platform, the party's paths change mid-plan; the planner follows this. Goal layouts list only the plates players stand on: `max_players_on_plates` limits players, not mirrors.
 - **Cost** of a plan = pushes + rotations. Walking is free, but report it.
@@ -225,12 +225,11 @@ anything one character can't express. Keys are mirror letters or cell labels:
 board = parse_ascii(MAP, pieces={
     "A":  {"facing": "NE"},                                  # movable by default
     "E":  {"facing": "SW", "kind": "track", "track": ["E5", "F5", "G5"]},
-    "a":  {"facing": "SE", "kind": "reflective_wall"},
+    "a":  {"facing": "SE", "kind": "static"},
     "I8": {"crystals": [{"role": "target", "faces": "E", "colour": None, "opens": "north"},
                         {"role": "trap",   "faces": "W"}]},
     "K3": {"filter": "red"},
     "M9": {"plate": [{"rotate_mirror": "b"}]},
-    "enemies": [{"pos": "P6", "kind": "ghoul"}],
     "doors": {"north": ["N1", "O1"]},
 })
 ```
@@ -267,8 +266,8 @@ J12 are reflective. There are trap crystals in the four cut corners.
 HALL_PIECES = {
     "A": {"facing": "NE"}, "B": {"facing": "SW"},
     "C": {"facing": "NW"}, "D": {"facing": "SW"},
-    "a": {"facing": "SE", "kind": "reflective_wall"},
-    "b": {"facing": "NE", "kind": "reflective_wall"},
+    "a": {"facing": "SE", "kind": "static"},
+    "b": {"facing": "NE", "kind": "static"},
     "I8": {"crystals": [{"role": "target", "faces": "E"}, {"role": "trap", "faces": "W"}]},
     "doors": {"north": ["N1", "O1"], "south": ["N15", "O15"]},
 }

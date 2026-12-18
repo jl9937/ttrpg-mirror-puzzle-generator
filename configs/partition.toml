@@ -1,4 +1,4 @@
-# A Hall of Mirrors-style room: a middle wall with reflective ends and a statue holding the target.
+# A Hall of Mirrors-style room: a middle wall with fixed mirrors at its ends and a statue holding the target.
 name = "partition"
 seed = 42
 count = 5
@@ -22,7 +22,6 @@ track_mirrors = 1
 static_mirrors = 0
 turnable_mirrors = 0        # push-and-turn mirrors: off by default (review 2026-12-17: push only or turn only)
 pivot_mirrors = 1           # turned where they stand, never pushed
-reflective_walls = 0
 splitters = 0
 filters = 1
 plates = 0
@@ -30,7 +29,6 @@ pillars = 6
 pits = 0
 glass = 0
 trap_crystals = 4
-enemies = 0
 
 [rules]
 allow_pull = false

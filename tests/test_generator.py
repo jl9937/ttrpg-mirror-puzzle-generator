@@ -110,12 +110,12 @@ def test_doors_and_entry():
     assert room.entry[1] == room.height - 2
 
 
-def test_partition_has_a_middle_wall_with_reflective_ends_and_a_statue_target():
+def test_partition_has_a_middle_wall_with_mirror_ends_and_a_statue_target():
     room = build_room(cfg(room={"template": "partition"}), random.Random(3))
     x = room.partition_x
     column = [room.terrain[y][x] for y in range(4, room.height - 4)]
     assert all(t in (Terrain.WALL,) for t in column)
-    ends = [m for m in room.fixed_mirrors if m.kind == "reflective_wall"]
+    ends = [m for m in room.fixed_mirrors if m.kind == "static"]
     assert len(ends) == 2
     assert {m.pos[1] for m in ends} == {3, room.height - 4}
     assert room.statue is not None and room.statue[0] == x
@@ -123,7 +123,7 @@ def test_partition_has_a_middle_wall_with_reflective_ends_and_a_statue_target():
 
 def test_reflective_corners_when_the_rule_is_on():
     room = build_room(cfg(room={"template": "octagon"}, rules={"diagonal_walls_reflect": True}), random.Random(1))
-    corners = [m for m in room.fixed_mirrors if m.kind == "reflective_wall"]
+    corners = [m for m in room.fixed_mirrors if m.kind == "static"]
     assert len(corners) == 4 * 3  # three diagonal cells per cut corner, corner_cut = 3
     nw = [m for m in corners if m.pos[0] < 5 and m.pos[1] < 5]
     assert {m.facing for m in nw} == {Diag.SE}
